@@ -1,0 +1,67 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: JejuProceduralSky
+  m_Shader: {fileID: 4800000, guid: dab379f94d101984fbcc34bf80858fe5, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _DayClouds:
+        m_Texture: {fileID: 2800000, guid: 9876886308b94557a2b4f925930d194a, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _RainyTex:
+        m_Texture: {fileID: 2800000, guid: 88a83db7a84dde94fb45cb0b02c72f81, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _StarryTex:
+        m_Texture: {fileID: 2800000, guid: 494bf8f048ff3c14eb2b28cfe98b5925, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _SunsetTex:
+        m_Texture: {fileID: 2800000, guid: 19bec22061f261c4d96262e00731fb7c, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _CloudCoverage: 0.7760217
+    - _DistantLightning: 0
+    - _Exposure: 0.748
+    - _HorizonGlow: 0.20128444
+    - _MarinePhase: 32.773438
+    - _NightWeight: 1
+    - _OvercastWeight: 0.53
+    - _SeaWind: 0.34
+    - _SkyRotation: 0.5
+    - _SnowTint: 0
+    - _StarIntensity: 0.51240003
+    - _SunSize: 0.04500032
+    - _SunsetWeight: 0.000016738786
+    m_Colors:
+    - _CloudFlow: {r: 2.3321445, g: 0.24741223, b: 2.509383, a: -0.5881978}
+    - _CloudShadowTint: {r: 0.5439969, g: 0.6119949, b: 0.71399486, a: 0.85}
+    - _CloudTint: {r: 0.8499997, g: 0.815996, b: 0.78199375, a: 0.85}
+    - _CoastalSky: {r: 0, g: 0, b: 0, a: 0}
+    - _GroundColor: {r: 0.034, g: 0.0425, b: 0.068, a: 0.85}
+    - _HorizonColor: {r: 0.085, g: 0.136, b: 0.25500003, a: 0.85}
+    - _SunColor: {r: 0.571308, g: 0.70261604, b: 0.881772, a: 1}
+    - _SunDir: {r: -0.06332738, g: 0.56378245, b: -0.82349193, a: 0}
+    - _ZenithColor: {r: 0.0255, g: 0.0425, b: 0.119, a: 0.85}
+  m_BuildTextureStacks: []

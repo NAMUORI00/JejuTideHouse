@@ -1,0 +1,172 @@
+Shader "Tide House/Submerged surface"
+{
+    Properties
+    {
+        _Night ("Night", Range(0,1)) = 0
+        [HideInInspector] _CoastSun ("Sun direction and daylight",Vector) = (0,1,0,0)
+        [HideInInspector] _CoastClockOffset ("Instance clock", Float) = 0
+        _Wetness ("Squall", Range(0,1)) = 0
+        [HideInInspector] _SurfaceSnow ("Falling snow", Float) = 0
+        _SkyTint ("Sea light", Color) = (.42,.72,.74,1)
+        [HideInInspector] _CrownGust ("Shared wind and clock offset", Vector) = (0,0,0,0)
+        [HideInInspector] _RainIntensity ("Rain", Float) = 0
+        [HideInInspector] _SnowAmount ("Snow", Float) = 0
+    }
+    SubShader
+    {
+        Tags { "Queue"="Geometry+2" }
+        Cull Front
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_instancing
+            #include "UnityCG.cginc"
+            #include "Lighting.cginc"
+            #include "MarineDaylight.cginc"
+
+            float _Wetness, _Night, _RainIntensity, _SnowAmount, _SurfaceSnow;
+            float4 _CrownGust, _SkyTint;
+
+            struct InData { float4 vertex : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct OutData { float4 pos : SV_POSITION; float3 p : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
+
+            OutData vert(InData v)
+            {
+                UNITY_SETUP_INSTANCE_ID(v);
+                OutData o;
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                float3 p = mul(unity_ObjectToWorld,v.vertex).xyz;
+                // Match the displacement of the air-facing sea exactly.
+                float t = _Time.y*(.75+_Wetness*.55);
+                p.y += sin(p.z*.28-t*1.15+p.x*.06)*.10 + cos(p.x*.14+p.z*.18-t*.85)*.07;
+                o.p = p;
+                o.pos = mul(UNITY_MATRIX_VP,float4(p,1));
+                return o;
+            }
+
+            half3 polarLight(float2 water, float viewUp)
+            {
+                // Several folded, translucent-looking ribbons share the weather clock's 64 second period.
+                float phase = frac((_Time.y + _CrownGust.y)/64.0)*6.2831853;
+                float2 q = float2(dot(water,float2(.86,.51)),dot(water,float2(-.51,.86)));
+                float fold = q.y*.91 + 1.36*sin(q.x*.32+phase) + .45*sin(q.x*.81-phase);
+                float loop = fold*1.16 + .48*sin(q.y*.46+q.x*.14-phase);
+                float edge = sin(loop);
+                float crest = exp2(-8.5*abs(edge));
+                float skirt = exp2(-2.9*abs(edge)) * (.52+.48*smoothstep(-.46,.48,cos(loop)*edge));
+                float streak = .5+.5*sin(q.x*5.1 + 1.15*sin(q.x*1.35-phase) + fold*1.46 + phase*2);
+                streak = lerp(.5,streak,1-saturate(fwidth(q.x*5.1)*.65));
+                float veil = .42 + .58*smoothstep(-.8,.85,sin(q.x*.29-q.y*.19+phase));
+                float hue = .5+.5*sin(q.x*.25+q.y*.32-phase);
+                half3 tint = lerp(half3(.015,.53,.40),half3(.055,.30,.68),smoothstep(.20,.78,hue));
+                tint = lerp(tint,half3(.35,.13,.51),smoothstep(.71,.98,hue));
+                half3 light = tint * (skirt*(.35+.75*streak) + .40*crest) * veil;
+                light += half3(.085,.16,.13)*crest*streak*veil;
+                float weather = saturate(.70*_RainIntensity+.30*_CrownGust.x);
+                light *= lerp(1,.32,weather);
+                light = lerp(light,light*half3(.83,.97,1.23),saturate(_SnowAmount));
+                return light*smoothstep(.025,.51,viewUp);
+            }
+
+            // One impact per cell, with a quiet interval between rings. A jitter margin
+            // keeps each ring within its cell; distant rings fade before they alias.
+            float impacts(float2 grid, float cycle)
+            {
+                float2 cell=floor(grid);
+                float3 hash=frac(cell.xyx*float3(.1031,.1030,.0973));
+                hash+=dot(hash,hash.yzx+33.33);
+                float2 seed=frac((hash.xx+hash.yz)*hash.zy);
+                float age=frac(cycle+seed.x);
+                float dist=length(frac(grid)-.5-(seed-.5)*.20);
+                float aa=max(.022,min(.12,fwidth(dist)));
+                float ring=1-smoothstep(.014,.03+aa,abs(dist-.03-.31*age));
+                ring*=.45+.55*smoothstep(-.06,.12,dot(frac(grid)-.5,seed-.5));
+                return ring*smoothstep(0,.13,age)*(1-smoothstep(.48,.99,age))*(1-saturate(fwidth(grid.x)+fwidth(grid.y)));
+            }
+
+            half3 surfaceWeather(half3 water,float2 p,float up)
+            {
+                float phase=frac((_Time.y+_CoastClockOffset)/64.0);
+                float a=phase*6.2831853;
+                float wind=saturate(_CrownGust.x), rain=saturate(_RainIntensity), snow=saturate(_SurfaceSnow);
+                float facing=smoothstep(.08,.53,up);
+                float along=dot(p,float2(.83,.56)), across=dot(p,float2(-.56,.83));
+                float band=across*2.14+sin(along*.48+a)*.76-a*4;
+                float ridge=sin(band)+.28*sin(band*2+along*.15+a);
+                float crest=smoothstep(.25,1.13,ridge);
+                float windy=smoothstep(.08,.78,wind);
+                half3 swellTint=lerp(half3(.15,.29,.29),half3(.060,.15,.18),_Night);
+                water*=1-facing*windy*(1-crest)*.20;
+                water+=.56*swellTint*crest*windy*facing*(.62+.38*sin(along*.74+a));
+                UNITY_BRANCH if (rain>.009) {
+                    float2 tilted=float2(.91*p.x+.38*p.y,.96*p.y-.29*p.x);
+                    float patch=.38+.62*smoothstep(-.35,.78,sin(p.x*.67+p.y*.35+a)+.48*cos(p.y*.88-a));
+                    float rings=patch*(impacts(tilted*2.82,phase*31)+.43*impacts(tilted*3.73+14.39,phase*39));
+                    water+=half3(.14,.21,.20)*rings*smoothstep(.01,.66,rain)*facing*lerp(1,.62,_Night);
+                }
+                UNITY_BRANCH if (snow>.009) {
+                    float2 q=p*.81+float2(.14*cos(a),.18*sin(a));
+                    float2 id=floor(q);float seed=frac(sin(dot(id,float2(12.97,78.23)))*1573.15);
+                    float2 uv=frac(q)-.5-.5*float2(sin(seed*46.3),cos(seed*27.8));
+                    float speck=1-smoothstep(.028,.072+min(.08,fwidth(uv.x)),length(uv));
+                    float melt=.5-.5*cos(a*8+seed*6.283);
+                    water=lerp(water,water*half3(.90,.99,1.07)+half3(.042,.061,.078),snow*facing);
+                    water+=half3(.29,.34,.36)*speck*melt*snow*facing;
+                }
+                return water;
+            }
+
+            fixed4 frag(OutData i) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+                float2 p = i.p.xz;
+                float t = _Time.y;
+                float ripple = sin(p.x*2.87+sin(p.y*3.1+t*.4)+t*.75)*.46 + sin(p.y*1.9-p.x*.94+t*.59)*.30;
+                float3 ray = i.p-_WorldSpaceCameraPos;
+                float distanceToSurface = length(ray);
+                float up = ray.y/max(.001,distanceToSurface);
+                half3 day = lerp(half3(.045,.22,.26),_SkyTint.rgb*half3(.48,.82,.84),saturate(up+ripple*.15));
+                day += half3(.10,.20,.16)*smoothstep(.50,.77,ripple)*saturate(up+.2);
+                UNITY_BRANCH if(_CoastSun.w>.001) {
+                    float3 view=ray/max(.001,distanceToSurface);
+                    float2 drift=MarineDrift();
+                    float2 swell=float2(sin(p.x*.92+p.y*.48+drift.x),cos(p.y*.83-p.x*.41+drift.y));
+                    swell+=.37*float2(sin(2.46*p.y+1.84*p.x+drift.y),cos(2.8*p.x-p.y+drift.x));
+                    float2 fineUV=float2(7.4*p.x+5.1*p.y,8.7*p.y-2.6*p.x);
+                    swell+=.22*sin(fineUV+float2(drift.x,drift.y)*3+swell.yx)*(1-saturate(fwidth(fineUV)*.35));
+                    float3 normal=normalize(float3(.18*swell.x,1,.17*swell.y));
+                    float incidence=dot(view,normal);
+                    float window=smoothstep(.62,.72,incidence);
+                    float alignment=saturate(dot(normalize(view+float3(swell.x,0,swell.y)*.085),UnderwaterSun()));
+                    float glint=pow(alignment,29)*(.72+.28*ripple)+pow(alignment,140)*.35;
+                    half3 deep=lerp(half3(.006,.084,.14),half3(.012,.27,.275),saturate(incidence));
+                    half3 sky=lerp(half3(.095,.46,.58),half3(.31,.72,.74),saturate(incidence+ripple*.34));
+                    half3 sunWindow=lerp(deep,sky,window)+half3(.84,.65,.32)*glint;
+                    sunWindow*=.80+.33*ShaftField(p,drift);
+                    sunWindow+=half3(.22,.32,.27)*(1-smoothstep(.012,.062,abs(incidence-.675)))
+                        *(.35+.65*smoothstep(-.1,.67,ripple));
+                    day=lerp(day,sunWindow,_CoastSun.w);
+                }
+                half3 night = half3(.005,.015,.030)+half3(.003,.009,.016)*smoothstep(.42,.81,ripple);
+                UNITY_BRANCH if (_Night>.001) {
+                    float a=frac((_Time.y+_CoastClockOffset)/64.0)*6.2831853;
+                    float clearing=smoothstep(-.36,.72,sin(.15*p.x+.083*p.y+.37*sin(a))+.42*cos(.19*p.y-a));
+                    night += polarLight(p,up)*(.085+.26*clearing);
+                    float3 moonRay=normalize(_CoastSun.xyz+float3(.045*ripple,0,.022*sin(p.x*.91+a)));
+                    float glint=pow(saturate(dot(ray/max(.001,distanceToSurface),moonRay)),94);
+                    night+=half3(.09,.145,.19)*glint*(.34+.66*smoothstep(-.36,.44,ripple))*(1-.77*_RainIntensity);
+                }
+                half3 surface = surfaceWeather(lerp(day,night,_Night),p,up);
+                float lum = saturate(dot(_LightColor0.rgb,float3(.28,.57,.15))*.90+.17);
+                half3 haze=ReefWaterTint(_Night,_CoastSun.w);
+                float visibility=ReefTransmission(distanceToSurface)*lerp(1,.50+.50*smoothstep(.04,.34,up),_CoastSun.w);
+                half3 water=lerp(haze,TideReefColor(surface,_Night),visibility);
+                UNITY_BRANCH if(_CoastSun.w>.001) water+=WaterColumnLight(_WorldSpaceCameraPos,i.p);
+                return fixed4(water,1);
+            }
+            ENDCG
+        }
+    }
+}

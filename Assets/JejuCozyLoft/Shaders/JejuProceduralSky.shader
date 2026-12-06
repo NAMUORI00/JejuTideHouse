@@ -1,0 +1,321 @@
+Shader "Custom/JejuProceduralSky"
+{
+    Properties
+    {
+        _ZenithColor ("Zenith Color", Color) = (0.18, 0.44, 0.80, 1)
+        _HorizonColor ("Horizon Color", Color) = (0.76, 0.88, 0.96, 1)
+        _GroundColor ("Ground Color", Color) = (0.18, 0.20, 0.22, 1)
+        _SunDir ("Sun Direction", Vector) = (-0.25, 0.42, 0.85, 0)
+        _SunColor ("Sun Color", Color) = (1.0, 0.88, 0.68, 1)
+        _SunSize ("Sun Size", Range(0.01, 0.25)) = 0.048
+        _HorizonGlow ("Horizon Glow", Range(0, 2)) = 0.55
+        _MarinePhase ("Night sky phase", Float) = 0
+        _StarIntensity ("Star Intensity", Range(0, 1)) = 0.0
+        _CloudTint ("Cloud Sunlit Tint", Color) = (1.0, 0.96, 0.92, 1)
+        _CloudShadowTint ("Cloud Shadow Tint", Color) = (0.64, 0.72, 0.84, 1)
+        _CloudFlow ("Coastal air flow", Vector) = (0,1,0,1)
+        _CoastalSky ("Rainbow, stratus, offshore bank, sheet lightning", Vector) = (0,0,0,0)
+        _DistantLightning ("Distant cloud illumination", Range(0,0.25)) = 0
+        _CloudCoverage ("Cloud Coverage", Range(0, 1)) = 0.42
+        [NoScaleOffset] _DayClouds ("Day cloud opacity, relief and rim", 2D) = "black" {}
+        [HideInInspector] _SeaWind ("Coastal wind", Range(0,1)) = 0
+        [NoScaleOffset] _SunsetTex ("Sunset Panoramic", 2D) = "black" {}
+        [NoScaleOffset] _StarryTex ("Starry Panoramic", 2D) = "black" {}
+        [NoScaleOffset] _RainyTex ("Rainy Panoramic", 2D) = "black" {}
+        _SunsetWeight ("Sunset Blend", Range(0, 1)) = 0.0
+        _NightWeight ("Night Blend", Range(0, 1)) = 0.0
+        _OvercastWeight ("Weather Overcast", Range(0, 1)) = 0.0
+        _SnowTint ("Snow Overcast Tint", Range(0, 1)) = 0.0
+        _SkyRotation ("Sky Rotation", Range(0, 1)) = 0.5
+        _Exposure ("Sky Exposure", Range(0.2, 1.6)) = 0.90
+    }
+    SubShader
+    {
+        Tags { "Queue"="Background" "RenderType"="Background" "PreviewType"="Skybox" }
+        Cull Off ZWrite Off
+
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "UnityCG.cginc"
+            #include "../../TideHouse/Materials/TidePhotoColor.cginc"
+
+            fixed4 _ZenithColor;
+            fixed4 _HorizonColor;
+            fixed4 _GroundColor;
+            float4 _SunDir;
+            fixed4 _SunColor;
+            half _SunSize;
+            half _HorizonGlow;
+            half _StarIntensity;
+            fixed4 _CloudTint;
+            fixed4 _CloudShadowTint;
+            half _CloudCoverage;
+            float4 _CloudFlow;
+            half _DistantLightning;
+            float4 _CoastalSky;
+            sampler2D _SunsetTex;
+            sampler2D _StarryTex;
+            sampler2D _DayClouds;
+            half _SeaWind;
+            sampler2D _RainyTex;
+            half _SunsetWeight;
+            half _NightWeight;
+            half _OvercastWeight;
+            half _SnowTint;
+            half _SkyRotation;
+            half _Exposure;
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float3 dir : TEXCOORD0;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.dir = v.vertex.xyz;
+                return o;
+            }
+
+            float hash21(float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+
+            float hash31(float3 p)
+            {
+                p = frac(p * float3(443.897, 441.423, 437.195));
+                p += dot(p, p.yzx + 19.19);
+                return frac((p.x + p.y) * p.z);
+            }
+
+            float vnoise(float2 p)
+            {
+                float2 i = floor(p);
+                float2 f = frac(p);
+                f = f * f * (3.0 - 2.0 * f);
+                float a = hash21(i);
+                float b = hash21(i + float2(1.0, 0.0));
+                float c = hash21(i + float2(0.0, 1.0));
+                float d = hash21(i + float2(1.0, 1.0));
+                return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+            }
+
+            float fbm4(float2 p)
+            {
+                float s = 0.0;
+                float a = 0.5;
+                float2x2 rot = float2x2(0.80, -0.60, 0.60, 0.80);
+                for (int k = 0; k < 4; k++)
+                {
+                    s += a * vnoise(p);
+                    p = mul(rot, p) * 2.05 + float2(17.3, 9.7);
+                    a *= 0.5;
+                }
+                return s;
+            }
+
+            // A small blue open cluster in a quieter part of the sky. Angular pixel
+            // coverage keeps the same stars visible in both eyes at different resolutions.
+            float clusterStar(float2 p,float2 centre,float radius,float aa)
+            {
+                float2 delta=p-centre;
+                float width=max(radius,aa);
+                float r2=dot(delta,delta)/(width*width);
+                float area=saturate(radius*radius/(width*width));
+                return area*(exp2(-1.8*r2)+.075*exp2(-.10*r2));
+            }
+
+            float _MarinePhase;
+            #include "../../TideHouse/Materials/TideMeteors.cginc"
+
+            fixed4 frag(v2f i) : SV_Target
+            {
+                float3 d = normalize(i.dir);
+                float y = d.y;
+
+                // 1. Base Procedural Sky Gradient + Atmospheric Mie Sun Scattering
+                float upT = saturate(pow(max(y, 0.0), 0.52));
+                fixed3 daySky = lerp(_HorizonColor.rgb, _ZenithColor.rgb, upT);
+                float downT = saturate(-y * 3.0);
+                daySky = lerp(daySky, _GroundColor.rgb, step(y, 0.0) * downT);
+
+                float hGlow = exp(-abs(y) * 7.5) * _HorizonGlow;
+                daySky += _HorizonColor.rgb * hGlow * 0.34;
+
+                float3 sdir = normalize(_SunDir.xyz);
+                float sunDot = max(dot(d, sdir), 0.0);
+                float mieHalo = pow(sunDot, 16.0) * 0.42 + pow(sunDot, 5.0) * 0.14;
+                daySky += _SunColor.rgb * lerp(1,.34,_NightWeight)*mieHalo * smoothstep(-0.10, 0.12, y);
+
+                float skyTransmission = 1;
+                // 2. Animated 4-Octave FBM Cumulus + High Cirrus Clouds (Sunlit Rim + Shaded Base)
+                if (y > 0.005 && _CloudCoverage > 0.01)
+                {
+                    float2 cuv = d.xz / (y + 0.19);
+                    float cumulus = fbm4(cuv * 0.62 + _CloudFlow.xy);
+                    float cirrus = fbm4(float2(cuv.x * 1.45, cuv.y * 0.42) - _CloudFlow.zw);
+                    float rimSample = fbm4(cuv * 0.62 + sdir.xz * 0.14 + _CloudFlow.xy);
+
+                    float thLow = 0.66 - _CloudCoverage * 0.38;
+                    float cMask = smoothstep(thLow, thLow + 0.24, cumulus);
+                    float wispMask = smoothstep(0.56, 0.84, cirrus) * 0.55;
+                    float totalCloud = saturate(max(cMask, wispMask)) * smoothstep(0.005, 0.12, y) * (1.0 - smoothstep(0.65, 1.0, y)*0.65);
+
+                    skyTransmission=1-.96*totalCloud;
+                    float litFactor = saturate(0.45 + (cumulus - rimSample) * 3.2 + sunDot * 0.35);
+                    fixed3 cloudCol = lerp(_CloudShadowTint.rgb, _CloudTint.rgb, litFactor);
+                    cloudCol *= lerp(1.0, .085, saturate(_NightWeight));
+                    daySky = lerp(daySky, cloudCol, totalCloud * 0.82);
+                }
+
+                // Spherical atmosphere sampled from the normalized view ray in both eyes.
+                // Remove the photographic horizon bands that cut across the modeled terrain.
+                float haze = exp(-max(y,0) * 6.0);
+                float twilight = saturate(_SunsetWeight);
+                fixed3 clearSky = daySky + fixed3(.16,.055,.018) * twilight * haze * (.35+.65*pow(sunDot,4));
+                float daylight=(1-_NightWeight)*(1-.84*twilight);
+                half cloudRelief=0;
+                UNITY_BRANCH if(daylight>.001 && y>0) {
+                    // Only cloud density and internal relief come from the photo. The sun remains on the world clock.
+                    float longitude=atan2(d.x,-d.z)*.15915494;
+                    float2 uv=float2(longitude+.225+_CloudFlow.x*.019,asin(min(.99999,y))*.63661977);
+                    uv.y+=.012*_CloudFlow.y*smoothstep(.04,.30,y)*(1-smoothstep(.60,.95,y));
+                    float2 dx=ddx(uv),dy=ddy(uv);
+                    dx.x-=round(dx.x);dy.x-=round(dy.x);
+                    half3 bank=tex2Dgrad(_DayClouds,uv,dx,dy).rgb;
+                    float edge=.14-.065*_SeaWind-.06*_CoastalSky.x;
+                    float clouds=smoothstep(edge,.70,bank.r);
+                    cloudRelief=(bank.g-.45)*clouds;
+                    half3 blue=lerp(half3(.49,.74,.84),half3(.035,.265,.65),pow(saturate(y),.52));
+                    blue+=half3(.68,.47,.20)*mieHalo;
+                    blue=lerp(blue,daySky,.18);
+                    half3 cloud=lerp(half3(.32,.46,.61),half3(1.02,1.00,.90),smoothstep(.16,.88,bank.g));
+                    cloud+=half3(.23,.20,.13)*saturate((bank.b-.4)*2.0)*(.36+.64*sunDot);
+                    clearSky=lerp(clearSky,lerp(blue,cloud,clouds)*(_Exposure/.748),daylight*smoothstep(.003,.042,y));
+                    skyTransmission*=1-clouds*daylight*.75;
+                }
+                fixed3 colRainy = lerp(fixed3(.46,.52,.57),fixed3(.25,.32,.39),upT)
+                    + .27*(fbm4(d.xz/(max(y,0)+.29)*1.61 + _CloudFlow.xy*1.26)-.46)
+                    + .095*(vnoise(d.xz/(max(y,0)+.34)*3.15+_CloudFlow.zw)-.5);
+                // Subtle Live Sun / Moon Disc + Extra Sparkle Stars Over Clear Skies
+                float clearVis = 1.0 - saturate(_OvercastWeight * 0.92);
+                float disc = smoothstep(1.0 - _SunSize * 0.012, 1.0 - _SunSize * 0.0075, sunDot);
+                // A gibbous moon with shaded maria and a soft terminator, fixed on the sky sphere.
+                float lunar = disc;
+                if (_NightWeight > .01 && sunDot > .998) {
+                    float3 east=normalize(cross(float3(0,1,0),sdir));
+                    float radius=sqrt(max(.00002,2*_SunSize*.0095));
+                    float2 uv=float2(dot(d,east),dot(d,cross(sdir,east)))/radius;
+                    float r2=dot(uv,uv);
+                    float limb=1-smoothstep(1-fwidth(r2),1+fwidth(r2),r2);
+                    float relief=vnoise(uv*4.1+13)*.68+vnoise(uv*11.2+4)*.32;
+                    float maria=smoothstep(.31,.63,relief+.1*uv.y);
+                    float lit=saturate(dot(float3(uv,sqrt(saturate(1-r2))),normalize(float3(-.46,.18,.87))));
+                    lunar=limb*(.12+.88*smoothstep(-.015,.69,lit))*(.53+.47*maria);
+                }
+                clearSky += _SunColor.rgb * (lerp(disc,lunar,_NightWeight) * 0.85 + pow(sunDot, 28.0) * lerp(.28,.09,_NightWeight)) * smoothstep(-0.04, 0.06, y) * clearVis;
+
+                if (y > 0.03 && _StarIntensity > 0.01)
+                {
+                    float2 polar=float2(atan2(d.x,-d.z)*.159154943+.5,asin(clamp(y,0,1))*.63661977);
+                    // Explicit gradients keep the longitude seam from leaking the lowest mip.
+                    float2 dx=ddx(polar),dy=ddy(polar);dx.x-=round(dx.x);dy.x-=round(dy.x);
+                    float3 galaxy=tex2Dgrad(_StarryTex,polar,dx,dy).rgb;
+                    float veil=skyTransmission*clearVis*smoothstep(.024,.18,y)*_StarIntensity;
+                    // Separate the warm galactic core from its blue outer dust without lifting the empty sky.
+                    float dust=dot(galaxy,float3(.22,.68,.10));
+                    float dustLane=smoothstep(.010,.095,dust)*(1-smoothstep(.12,.42,dust));
+                    float core=pow(saturate(dot(d,normalize(float3(-.08,.41,-1)))),6);
+                    galaxy*=lerp(float3(.85,.98,1.13),float3(1.41,1.09,.91),core*dustLane);
+                    clearSky += galaxy*veil*(1-.45*pow(sunDot,145));
+                    float3 streaks=TideMeteor(d,_MarinePhase,8,9);
+                    if(_MarinePhase>=24 && _MarinePhase<48){
+                        float peak=_MarinePhase-24;
+                        streaks+=TideMeteor(d,peak,2.40,57);
+                        streaks+=TideMeteor(d,peak+.20,4.8,81);
+                        streaks+=TideMeteor(d,peak+.09,6,105);
+                    }
+                    float3 axis=normalize(float3(.58,.80,-.62));
+                    float alignment=dot(axis,d);
+                    if(alignment>.995) {
+                        float3 right=normalize(cross(float3(0,1,0),axis));
+                        float2 tangent=float2(dot(d,right),dot(d,cross(axis,right)));
+                        float aa=clamp(length(fwidth(tangent))*.52,.00025,.004);
+                        float stars=clusterStar(tangent,float2(-.022,.006),.00136,aa)
+                                   +clusterStar(tangent,float2(-.011,.015),.00106,aa)
+                                   +clusterStar(tangent,float2(.004,.006),.00175,aa)
+                                   +clusterStar(tangent,float2(.016,-.008),.00129,aa)
+                                   +clusterStar(tangent,float2(.021,-.012),.00102,aa)
+                                   +clusterStar(tangent,float2(.011,.018),.00084,aa);
+                        clearSky+=veil*(float3(.39,.56,.82)*stars+float3(.002,.003,.007)*exp(-dot(tangent,tangent)*1400));
+                    }
+                    clearSky+=streaks*veil;
+
+                }
+
+                // 4. Rainy / Snowy Overcast Sky Blend (Day/Twilight/Night Luminance Responsive)
+                float diurnalDim = lerp(1.05, 0.42, saturate(_NightWeight));
+                fixed3 rainSky = colRainy * (_Exposure * 0.82 * diurnalDim);
+                fixed3 snowSky = (colRainy * fixed3(1.06, 1.12, 1.24) + fixed3(0.11, 0.13, 0.17)) * (_Exposure * 0.92 * diurnalDim);
+                fixed3 weatherSky = lerp(rainSky, snowSky, saturate(_SnowTint));
+                weatherSky+=half3(.105,.128,.16)*cloudRelief*daylight;
+
+                fixed3 finalSky = lerp(clearSky, weatherSky, saturate(_OvercastWeight));
+                float coastalSheet=pow(saturate(dot(d,normalize(float3(-.36,.36,-1)))),5.0)*smoothstep(-.02,.18,y);
+                if (_DistantLightning > .001 && d.z < -.15 && y > .02) {
+                    float2 p = d.xy / max(.15,-d.z);
+                    float channel = -.36 + .12*(p.y-.30) + .027*sin(39*p.y) + .009*sin(93*p.y);
+                    float width = max(fwidth(p.x),.0014);
+                    float fork = channel + .27*(.33-p.y);
+                    float boltIntensity = (1-smoothstep(width,width*2.6,abs(p.x-channel)))*smoothstep(.045,.15,p.y)*(1-smoothstep(.47,.54,p.y));
+                    boltIntensity += .46*(1-smoothstep(width,width*2.2,abs(p.x-fork)))*smoothstep(.16,.23,p.y)*(1-smoothstep(.32,.34,p.y));
+                    finalSky += fixed3(.73,.82,1)*_DistantLightning*(coastalSheet + boltIntensity);
+                }
+                if (_CoastalSky.y > .001) {
+                    float stratus = fbm4(d.xz / (max(y,0)+.30)*.75 + _CloudFlow.xy*.65);
+                    float cover = smoothstep(.22,.63,stratus) * smoothstep(-.055,.035,y);
+                    finalSky = lerp(finalSky,_HorizonColor.rgb*diurnalDim*(.49+.25*stratus),.64*cover*_CoastalSky.y);
+                }
+                if (_CoastalSky.z > .001) {
+                    float bank = pow(saturate(dot(d,normalize(float3(-.35,.11,-1)))),8.0)
+                               * smoothstep(-.018,.045,y)*(1-smoothstep(.20,.38,y));
+                    float clouds = smoothstep(.24,.67,fbm4(d.xz*2.2+d.xy*float2(1.3,7.5)+_CloudFlow.xy*.45));
+                    finalSky = lerp(finalSky,half3(.065,.078,.109)*_Exposure,bank*clouds*_CoastalSky.z*.85);
+                    finalSky += half3(.32,.41,.58)*bank*(.26+.74*clouds)*_CoastalSky.w;
+                }
+                if (_CoastalSky.x > .001 && y > .0) {
+                    // Primary bow around the anti-solar direction, red on the outside.
+                    float mu = dot(d,-sdir);
+                    float3 bands = saturate(1-abs(mu-float3(.741,.752,.764)) / .016);
+                    finalSky += bands*bands*float3(.21,.18,.19)*_CoastalSky.x*smoothstep(0,.055,y);
+                }
+                half3 graded = TidePhotoColor(finalSky, _NightWeight);
+                // The solar core approaches a warm white while the surrounding sky
+                // keeps its sunset hue. Cloud cover and the horizon attenuate the core.
+                half directDisc = disc * skyTransmission * (1.0h - _OvercastWeight)
+                                * (1.0h - _NightWeight) * smoothstep(-.04h,.06h,y);
+                half3 daylightWhite = lerp(half3(.99,.97,.89), half3(.99,.86,.57), _SunsetWeight);
+                return half4(lerp(graded,max(graded,daylightWhite),directDisc*.93h),1.0h);
+            }
+            ENDCG
+        }
+    }
+    Fallback Off
+}

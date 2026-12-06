@@ -1,0 +1,88 @@
+Shader "Tide House/Mainland"
+{
+    Properties
+    {
+        _Forest ("Jeju woodland", 2D) = "gray" {}
+        _SkyTint ("Horizon", Color) = (.58,.70,.80,1)
+        _RainIntensity ("Rain", Range(0,1)) = 0
+        _Wetness ("Coastal wetness", Range(0,1)) = 0
+        _SnowAmount ("Settled snow", Range(0,1)) = 0
+        _Night ("World night", Range(0,1)) = 0
+        _AlpineSnow ("Summit snow", Range(0,1)) = 0
+    }
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" }
+        Pass
+        {
+            Tags { "LightMode"="ForwardBase" }
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma multi_compile_instancing
+            #pragma multi_compile_fog
+            #include "UnityCG.cginc"
+            #include "TidePhotoColor.cginc"
+            #include "Lighting.cginc"
+            half4 _SkyTint;
+            sampler2D _Forest;
+            half _Night, _RainIntensity, _Wetness, _SnowAmount, _AlpineSnow;
+            struct Attributes
+            {
+                float4 pos:POSITION; float3 normal:NORMAL;
+                half4 color:COLOR; float2 profile:TEXCOORD0;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+            struct Interpolators
+            {
+                float4 pos:SV_POSITION; half4 color:COLOR;
+                float3 land:TEXCOORD0; half3 light:TEXCOORD1;
+                float distance:TEXCOORD2; UNITY_FOG_COORDS(3)
+                float inland:TEXCOORD4;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+            Interpolators vert(Attributes v)
+            {
+                Interpolators o;
+                UNITY_SETUP_INSTANCE_ID(v);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.pos=UnityObjectToClipPos(v.pos);
+                o.land=v.pos.xyz;
+                half direct=saturate(dot(UnityObjectToWorldNormal(v.normal),_WorldSpaceLightPos0.xyz));
+                o.light=UNITY_LIGHTMODEL_AMBIENT.rgb*.85+_LightColor0.rgb*(.09+.61*direct);
+                o.color=v.color;
+                o.inland=v.profile.x;
+                o.distance=length(mul(UNITY_MATRIX_MV,v.pos).xyz);
+                UNITY_TRANSFER_FOG(o,o.pos);
+                return o;
+            }
+            half4 frag(Interpolators i):SV_Target
+            {
+                half snow=smoothstep(55,81,i.land.y+2.7*sin(.12*i.land.x))*_AlpineSnow;
+                float2 slopeUV=float2(i.land.x+.22*i.land.z,i.land.z-.58*i.land.y);
+                half woods=dot(tex2D(_Forest,slopeUV*.024).rgb,half3(.24,.65,.11));
+                half groves=dot(tex2D(_Forest,slopeUV*.0052+float2(.48,.23)).rgb,half3(.24,.65,.11));
+                half textureTone=clamp(.53+2.45*woods+.90*groves,.57,1.48);
+                half detail=1-step(.61,i.color.a);
+                half3 pigment=i.color.rgb;
+                float meadow=smoothstep(17,53,i.inland)*(1-smoothstep(83,145,i.inland));
+                float bluff=(1-smoothstep(5,16,i.inland))*smoothstep(-2,2,i.land.y);
+                float canopy=smoothstep(.17,.45,groves*2.9+woods*.75);
+                pigment+= (1-detail)*(meadow*lerp(half3(.024,.059,.015),half3(.17,.16,.044),canopy)
+                          +bluff*half3(.057,.051,.038)*(.65+.35*sin(i.land.y*5.2+i.land.x*.085)));
+                pigment*=lerp(half3(.83,.96,.81),half3(1.13,1.13,.91),canopy)*(1-detail)+detail;
+                half3 surface=lerp(pigment*lerp(textureTone,1,detail)*(1-.16*_Wetness),half3(.77,.80,.79),snow*.88);
+                half mist=1-exp(-max(0,i.distance-105)*(.00105+.0038*_RainIntensity+.00095*_SnowAmount));
+                half3 aerial=_SkyTint.rgb*half3(.86,.95,1.05);
+                half3 lit=surface*i.light;
+                float dusk=smoothstep(.20,.90,_Night);
+                if(i.color.a<.15) lit=lerp(half3(.10,.18,.20)*i.light,half3(1.02,.53,.21),dusk);
+                // Expose the shaded coastal ridge gently after dark, before the weather haze.
+                half3 color=lerp(TidePhotoColor(lit*(1.035h+.05h*dusk),dusk),aerial,mist);
+                UNITY_APPLY_FOG(i.fogCoord,color);
+                return half4(color,1);
+            }
+            ENDCG
+        }
+    }
+}
