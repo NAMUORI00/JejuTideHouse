@@ -61,9 +61,24 @@ Shader "Tide House/Maritime finishes"
     float3 p=i.fixedPos;
     float y=p.y;
     float2 coord=p.xz+p.y*float2(.19,.79);
+    // Keep a straight grain on coping edges and on the lighthouse plinth.
+    half3 w=abs(n);
+    w*=w;w*=w;w/=max(.001,w.x+w.y+w.z);
+    float pixel=max(length(dx),length(dy));
     half3 masonry=tex2D(_Masonry,coord*.39).rgb;
     half3 lava=tex2D(_Lava,coord*.283).rgb;
     half face=i.type.x;
+    float nearPier=(1-smoothstep(32,69,length(UnityWorldSpaceViewDir(i.world))))*step(2.95,face);
+    UNITY_BRANCH if(nearPier>.001){
+        half3 blocks=tex2Dgrad(_Masonry,p.zy*.427,dx.zy*.427,dy.zy*.427).rgb*w.x+
+                     tex2Dgrad(_Masonry,p.xz*.427,dx.xz*.427,dy.xz*.427).rgb*w.y+
+                     tex2Dgrad(_Masonry,p.xy*.427,dx.xy*.427,dy.xy*.427).rgb*w.z;
+        half3 joints=tex2Dgrad(_Lava,p.zy*.32,dx.zy*.32,dy.zy*.32).rgb*w.x+
+                     tex2Dgrad(_Lava,p.xz*.32,dx.xz*.32,dy.xz*.32).rgb*w.y+
+                     tex2Dgrad(_Lava,p.xy*.32,dx.xy*.32,dy.xy*.32).rgb*w.z;
+        masonry=lerp(masonry,blocks,nearPier);
+        lava=lerp(lava,joints,nearPier);
+    }
     half stone=step(2.5,face)*(1-step(3.5,face));
     half concrete=step(4.5,face)*(1-step(5.5,face));
     half paint=step(3.5,face)*(1-step(4.5,face));
@@ -94,15 +109,24 @@ Shader "Tide House/Maritime finishes"
     }
     base*=1+(clamp(.52+lava*3.21,.58,1.39)-1)*stone;
     base*=1+(clamp(.72+masonry*1.61,.74,1.25)-1)*(concrete+.52*paint);
-    base*=1-.15*_Wetness;
+    half grit=(1-smoothstep(.008,.038,pixel))*(masonry.g-.17);
+    base*=1-.15*_Wetness+.124*grit;
+    base*=1-concrete*.135*(1-smoothstep(.22,1.12,y+.052*sin(p.x*4.57+p.z)));
+    base=lerp(base,base*half3(.69,.83,.78),i.type.y*(1-smoothstep(.04,.31,y+.05*grit)));
     half3 col=lerp(base,half3(.61,.74,.81),up*_SnowAmount*.84)*(bounce+lights*_Night)*shadow;
     col=lerp(col,col*.416+half3(.001,.007,.011),water);
     col+=_SkyTint.rgb*(.10+.34*water)*limb*limb;
     if(face>.5&&face<1.5){
-        col=half3(.022,.034,.041)+half3(.31,.165,.062)*_Night*shadow;
-        col+=_SkyTint.rgb*.23*limb;
+        half edge=1-smoothstep(0,.17,abs(p.y-1.125));
+        half light=lerp(.88,.61,edge);
+        col=half3(.014,.023,.033)+half3(.249,.128,.046)*_Night*shadow*light;
+        col+=_SkyTint.rgb*(.18*limb+.186*saturate(.36+reflect(-view,n).y));
     }
-    if(face>1.5&&face<2.5)col+=base*(.12+2.86*_Night);
+    if(face>1.5&&face<2.5){
+        half harbour=(1-step(-140,p.z))*(1-step(4.7,p.y));
+        half iris=1-harbour*.45*(1-smoothstep(9,57,dist));
+        col+=base*(.12+2.86*_Night)*iris;
+    }
     if(face>5.5)col+=_EmissionColor.rgb*1.28;
     half mist=1-exp(-max(0,dist-85)*(.00082+.0034*_RainIntensity+.00106*_SnowAmount));
     col=lerp(TidePhotoColor(col,_Night),_SkyTint.rgb*half3(.71,.88,1),mist);

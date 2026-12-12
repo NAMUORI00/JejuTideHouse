@@ -40,6 +40,23 @@ public static partial class TideHouse
         sculpt.Make(water,wx);
         EditorSceneManager.MarkSceneDirty(scene);
     }
+    // Reuse the trimmed pier, tower, stairs and railing. The original hulls
+    // and their two-piece ropes have the three old mooring origins in UV0.
+    [MenuItem("Tide House/Finish the inshore moorings")]
+    public static void FinishInshore(){
+        if(SceneManager.GetActiveScene().path!=ScenePath||EditorApplication.isPlayingOrWillChangePlaymode)
+            throw new InvalidOperationException("Select the island house scene");
+        var berth=GameObject.Find("Gamsu breakwater and skiffs").GetComponent<MeshFilter>();
+        var lights=GameObject.Find("Confined harbour lamps").GetComponent<MeshFilter>();
+        var key=Root+"Models/Inshore pilot craft.asset";
+        if(AssetDatabase.GetAssetPath(berth.sharedMesh)==key)return;
+        var pier=berth.sharedMesh;
+        if(!pier.name.Contains("_cj_")||pier.subMeshCount!=1||pier.vertexCount!=21094)
+            throw new InvalidOperationException("Install the fitted harbour first");
+        berth.sharedMesh=new PilotStation().Relieve(pier,lights.sharedMesh,key);
+        EditorUtility.SetDirty(berth);
+        EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+    }
     sealed class PilotStation {
         readonly List<Vector3> vertices=new List<Vector3>();
         readonly List<Vector2> anchors=new List<Vector2>(),types=new List<Vector2>();
@@ -87,6 +104,97 @@ public static partial class TideHouse
                 Face(p+d*.51f-w,p+e*.51f-w,p+e*.51f+w,p+d*.51f+w,tint,.62f);
             }
         }
+        const int Flax=0xb39666, Tar=0x483e34;
+        static readonly Vector3 U=Vector3.up;
+        void Disk(Vector3 a,Vector3 b,float radius,int tint,int n=8,float top=1){
+            Rod(a,b,radius,tint,n,top);
+            var v=(b-a).normalized;
+            var side=Vector3.Cross(Mathf.Abs(v.y)<.89f?U:Vector3.forward,v).normalized*radius*top;
+            Vector3 P(int k){float h=k*6.283185f/n;return b+Mathf.Cos(h)*side+Mathf.Sin(h)*Vector3.Cross(v,side);}
+            for(int j=0;j<n;j+=2){
+                Face(P(j),P(j+1),P(j+2),b,tint);
+                if(n==4)Face(P(j)-b+a,P(j+1)-b+a,P(j+2)-b+a,a,tint);
+            }
+        }
+        // A single ring at each bend also closes the outside of a curved line.
+        void Cable(Vector3[] p,float radius,int tint,bool loop=false,bool fixedEnd=false){
+            int count=p.Length;
+            const int sides=6;
+            int start=vertices.Count;
+            Vector3 axis=Vector3.zero;
+            for(int j=0;j<count;j++){
+                var d=(p[loop?(j+1)%count:Mathf.Min(j+1,count-1)]-p[loop?(j+count-1)%count:Mathf.Max(j-1,0)]).normalized;
+                if(j==0)axis=Mathf.Abs(d.y)<.9f?U:Vector3.right;
+                axis=Vector3.ProjectOnPlane(axis,d).normalized;
+                var other=Vector3.Cross(d,axis);
+                for(int k=0;k<sides;k++){
+                    float a=6.283185f*k/sides;
+                    var q=p[j]+radius*(axis*Mathf.Cos(a)+other*Mathf.Sin(a));
+                    Vertex(q,tint,1,0);
+                    if(fixedEnd)types[types.Count-1]=new Vector2(0,1-j/(count-1f));
+                }
+            }
+            for(int j=0;j<(loop?count:count-1);j++){
+                int t=start+j*sides,u=start+((j+1)%count)*sides;
+                for(int k=0;k<sides;k++){
+                    int f=(k+1)%sides;
+                    indices.AddRange(new[]{t+k,t+f,u+f,t+k,u+f,u+k});
+                }
+            }
+        }
+        void Loop(Vector3 p,float r,float thickness,int tint,bool hoop=false){
+            const int count=24;
+            var points=new Vector3[count];
+            for(int j=0;j<count;j++){
+                float a=j*6.283185f/count;
+                points[j]=p+V(Mathf.Cos(a)*r,hoop?Mathf.Sin(a)*r:0,hoop?0:Mathf.Sin(a)*r);
+            }
+            Cable(points,thickness,tint,true);
+        }
+        // The water end follows the same swell and pitch as its hull. The last
+        // section is tied to the quay. Damp the displacement along the warp.
+        void Warp(Vector3 start,Vector3 end,float sag,int tint,bool fixedEnd=true){
+            var points=new Vector3[13];
+            for(int j=0;j<=12;j++){
+                float t=j/12f;
+                points[j]=Vector3.Lerp(start,end,t)-U*(4*sag*t*(1-t));
+            }
+            Cable(points,.0184f,tint,false,fixedEnd);
+        }
+        void Fitting(int id,float x0,int paint){
+            // Aft ladders, rain lips, squeegees and navigation lamps on the cabin.
+            foreach(int side in new[]{-1,1}){
+                Box(V(x0,1.491f,side*.524f),1.16f,.032f,.099f,paint);
+                Box(V(x0,1.077f,side*.502f),1.18f,.041f,.054f,Steel,.82f);
+                Box(V(x0-.36f,.856f,.504f*side),.248f,.148f,.021f,Navy);
+                for(int k=-1;k<2;k++)Box(V(x0-.36f,.851f+k*.043f,.522f*side),.222f,.012f,.027f,Steel);
+                Box(V(x0+.14f,.856f,side*.506f),.056f,.151f,.057f,Gunmetal);
+                Rod(V(x0+.141f,.872f,side*.533f),V(x0+.283f,.872f,side*.533f),.013f,Steel,6);
+                var pivot=V(x0+.614f,1.062f,side*.296f);
+                Disk(pivot-Vector3.right*.025f,pivot+Vector3.right*.002f,.026f,Gunmetal);
+                var blade=pivot+V(.002f,.222f,-side*.073f);
+                Rod(pivot,blade,.009f,Black);
+                Rod(blade+V(0,-.127f,side*.044f),blade+V(0,.127f,-side*.044f),.012f,Black,4);
+                var step=V(-1.72f,.352f,side*.26f);
+                Disk(step,step+U*.067f,.0815f,Gunmetal);
+            }
+            for(int j=0;j<4;j++){
+                float ht=1.698f+.023f*j;
+                var p=V(x0+.397f,ht,-.21f);
+                if(j==0)Box(p-U*.048f,.247f,.068f,.213f,paint);
+                Disk(p-U*.018f,p,.105f-j*.009f,White,10);
+            }
+            var mast=V(x0-.19f,1.616f,0);
+            Disk(mast,mast+U*.059f,.083f,Gunmetal);
+            Rod(mast+V(0,.317f,0),mast+V(0,.461f,.29f),.0125f,Steel);
+            Rod(mast+V(0,.317f,0),mast+V(0,.461f,-.29f),.0125f,Steel);
+            var pad=V(x0+.228f-.19f,1.616f,-.046f);
+            Disk(pad,pad+U*.082f,.036f,Gunmetal);
+            // Coil on the tote, not a painted solid cylinder.
+            for(int layer=0;layer<2;layer++)for(int k=0;k<3;k++)
+                Loop(V(-1.21f,.652f+.025f*layer,-.24f),.061f+.032f*k,.0158f,layer==0?0xb09257:0xd9bb87);
+            Rod(V(-1.27f,.679f,-.336f),V(-1.51f,.655f,-.39f),.013f,Flax);
+        }
         void Hull(int paint,int accent,int id){
             float[] length={-1.89f,-1.58f,-1.01f,-.2f,.81f,1.39f,1.88f,2.18f};
             float[] widths={.47f,.59f,.66f,.70f,.684f,.56f,.265f,.02f};
@@ -133,10 +241,13 @@ public static partial class TideHouse
                 Box(V(x0+.833f,.73f,.45f*side),.24f,.32f,.054f,White);
                 Rod(V(x0+.63f,.71f,side*.488f),V(x0+.66f,1.53f,side*.52f),.019f,Steel);
                 Rod(V(x0-.56f,1.61f,side*.33f),V(x0-.56f,1.776f,side*.33f),.033f,Steel);
-                Box(V(x0-.56f,1.785f,side*.33f),.084f,.067f,.069f,side<0?0xdd5142:0x58b898,1,2);
+                Box(V(x0-.56f,1.785f,side*.33f),.084f,.067f,.069f,side>0?0xd05b40:0x43bd93,1,2);
                 foreach(float x in new[]{-1.19f,.78f}){
                     float z=x>0?.725f:.68f;
-                    Rod(V(x,.76f,side*.52f),V(x,.35f,side*z),.019f,0xb99567);
+                    var hanger=V(x,x>0?.57f:.557f,side*(x>0?.667f:.631f));
+                    Disk(hanger-U*.053f,hanger+U*.032f,.034f,Steel);
+                    var knot=V(x,.468f,side*(z+.046f));
+                    Cable(new[]{hanger+U*.014f,knot,V(x,.398f,side*(z+.054f)),V(x,.386f,side*(z+.026f)),V(x,.381f,side*(z-.024f))},.014f,Flax);
                     Fender(V(x,.308f,side*z),.155f,Black);
                 }
             }
@@ -146,7 +257,7 @@ public static partial class TideHouse
             Box(V(-1.34f,.744f,.15f),.37f,.205f,.297f,accent);
             Box(V(-1.34f,.849f,.15f),.41f,.038f,.33f,Ocher);
             Box(V(-1.342f,.873f,.15f),.343f,.013f,.26f,0x6b4426);
-            Fender(V(-1.22f,.686f,-.248f),.166f,0xd0b884,true);
+            Fitting(id,x0,paint);
             Box(V(1.42f,.565f,0),.48f,.285f,.6f,paint);
             Box(V(1.42f,.745f,0),.483f,.085f,.604f,Salt);
             var pole=V(x0-.19f,1.61f,0);
@@ -158,13 +269,132 @@ public static partial class TideHouse
             Box(pole+V(0,ht,0),.097f,.139f,.099f,0xffd486,1,2);
             Box(pole+V(0,ht+.094f,0),.139f,.035f,.128f,Gunmetal);
             for(int j=-1;j<=1;j++){
-                var a=V(-1.73f,.66f,.26f*j);
-                Rod(a,a+Vector3.up*.52f,.045f,0x447c82);
-                Rod(a+Vector3.up*.34f,a+Vector3.up*.62f,.099f,j==0?Buoy:White,8,.56f);
+                var a=V(-1.73f,.36f,.26f*j);
+                Rod(a,a+Vector3.up*.82f,.045f,0x447c82);
+                Disk(a+Vector3.up*.64f,a+Vector3.up*.92f,.099f,j==0?Buoy:White,8,.56f);
             }
-            Rod(V(.64f,1.72f,.015f),V(.64f,1.83f,.015f),.109f,White,9,.77f);
+            Disk(V(.53f,1.608f,.015f),V(.53f,1.765f,.015f),.09f,White,10,.72f);
         }
-
+        static Vector3 Along=>(Tip-Elbow).normalized;
+        static Vector3 ToBasin=>Vector3.Cross(U,Along);
+        static float PostDistance(int j)=>(j*2+2.5f)*(Tip-Elbow).magnitude/8;
+        static Vector3 Chock(int index,int side)=>Elbow+Along*(PostDistance(index)+side*.572f)+ToBasin*1.979f+U*1.601f;
+        void Tie(Vector3 cleat,int post,int side){
+            Disk(cleat-U*.068f,cleat+U*.023f,.034f,Gunmetal);
+            Rod(cleat-Vector3.right*.106f,cleat+Vector3.right*.106f,.022f,Steel,6);
+            Loop(cleat-U*.021f,.044f,.0135f,Flax);
+            Warp(cleat+Vector3.forward*.041f-U*.019f,Quaternion.Inverse(turn)*(Chock(post,side)-origin),.135f,Flax);
+        }
+        void DockGear(){
+            origin=Elbow;turn=Quaternion.FromToRotation(Vector3.right,Along);afloat=0;
+            for(int k=0;k<8;k++){
+                float x=(k+.5f)*(Tip-Elbow).magnitude/8;
+                Vector3 eye=V(x,1.504f,-1.83f);
+                Disk(eye-U*.03f,eye+U*.032f,.071f,Gunmetal);
+                var lip=V(x,1.543f,-2.146f);
+                Disk(eye+U*.011f,lip,.029f,Steel,6);
+                var joint=V(x,1.247f,-2.131f);
+                Rod(lip,joint,.022f,Flax,6);
+                Disk(joint-U*.022f,joint+U*.049f,.038f,Gunmetal);
+                foreach(int side in new[]{-1,1}){
+                    var over=V(x+side*.154f,1.128f,-2.133f);
+                    var throat=V(x+side*.086f,.986f,-2.128f);
+                    Cable(new[]{joint,over,throat,throat+Vector3.forward*.159f,joint+Vector3.forward*.111f},.017f,Flax);
+                }
+            }
+            for(int j=0;j<3;j++){
+                float x=PostDistance(j);
+                Vector3 post=V(x,1.4835f,-1.32f);
+                Disk(post-U*.011f,post+U*.037f,.2f,Ash,10,.94f);
+                for(int k=0;k<4;k++){
+                    float a=(k+.5f)*1.57079633f;
+                    var bolt=post+V(.164f*Sin(a),.027f,.164f*Cos(a));
+                    Disk(bolt,bolt+U*.029f,.02f,Steel,6);
+                }
+                foreach(int side in new[]{-1,1}){
+                    var center=Quaternion.Inverse(turn)*(Chock(j,side)-origin);
+                    var plate=center+V(0,-.105f,.094f);
+                    Box(plate,.182f,.051f,.144f,Gunmetal);
+                    Loop(center,.055f,.016f,0x8b775e,true);
+                    foreach(int sign in new[]{-1,1}){
+                        var from=plate+V(.061f*sign,.022f,0);
+                        Rod(from,center+V(.047f*sign,-.029f,0),.018f,Steel);
+                    }
+                    var line=new Vector3[31];line[0]=center;
+                    for(int k=0;k<30;k++){
+                        float theta=(.93f-.2617994f*k)*side;
+                        float y=(side==1?.168f:.112f)-.001667f*k;
+                        line[k+1]=post+V(.142f*Sin(theta),y,-.142f*Cos(theta));
+                    }
+                    Cable(line,.0176f,Flax);
+                }
+            }
+        }
+        void PrepareFleet(){
+            DockGear();
+            for(int j=0;j<3;j++){
+                int i=(j+1)%3;
+                origin=Elbow+Along*(5.36f+4.89f*j)+ToBasin*(3.508f+.283f*j);
+                turn=Quaternion.FromToRotation(Vector3.right,Along)*Quaternion.Euler(0,-1+j*3,0);
+                afloat=1;
+                Hull(new[]{0x285471,0x307975,0x2d5c81}[i],new[]{0xbd7445,0xdbc7a4,0xd9a046}[i],i);
+                Tie(V(1.866f,.777f,.237f),j,1);
+                Tie(V(-1.557f,.611f,.542f),j,-1);
+            }
+            afloat=0;
+        }
+        public Mesh Relieve(Mesh pier,Mesh lamps,string key){
+            var v=pier.vertices;
+            var ink=pier.colors32;
+            var originUV=pier.uv;
+            var kind=pier.uv2;
+            var order=pier.triangles;
+            var remap=new Dictionary<int,int>();
+            var old=new Vector2[3];
+            int[] lifted=new int[3];
+            for(int j=0;j<3;j++){
+                var boat=Elbow+Along*(5.36f+4.89f*j)+ToBasin*(3.41f+.29f*j);
+                old[j]=new Vector2(boat.x,boat.z);
+            }
+            int Map(int k){
+                if(remap.TryGetValue(k,out var q))return q;
+                int t=vertices.Count;
+                vertices.Add(v[k]);colors.Add(ink[k]);anchors.Add(originUV[k]);types.Add(kind[k]);
+                remap.Add(k,t);return t;
+            }
+            for(int n=0;n<order.Length;n+=3){
+                var tag=originUV[order[n]];
+                int j=Array.FindIndex(old,q=>(q-tag).sqrMagnitude<.0001f);
+                if(j>=0){
+                    if((originUV[order[n+1]]-tag).sqrMagnitude>.0001f||(originUV[order[n+2]]-tag).sqrMagnitude>.0001f)
+                        throw new InvalidOperationException("Mixed anchors");
+                    lifted[j]++;
+                    continue;
+                }
+                if(kind[order[n]].y>.0001f)throw new InvalidOperationException("Moving shore fragment");
+                indices.Add(Map(order[n]));indices.Add(Map(order[n+1]));indices.Add(Map(order[n+2]));
+            }
+            if(lifted.Any(k=>k<1100||k>2200))throw new InvalidOperationException("Boat counts "+string.Join(",",lifted));
+            PrepareFleet();
+            if(vertices.Count>60000)throw new InvalidOperationException("Harbour vertex budget");
+            var craft=new Mesh{name="Pilot craft"+pier.name.Substring(pier.name.LastIndexOf("_cj_",StringComparison.Ordinal))};
+            craft.SetVertices(vertices);craft.SetTriangles(indices,0);craft.SetColors(colors);
+            craft.SetUVs(0,anchors);craft.SetUVs(1,types);
+            craft.RecalculateBounds();var bounds=craft.bounds;bounds.Expand(1.07f);craft.bounds=bounds;
+            // A flare stays on the true lamp centre for either eye and either bank.
+            var p=lamps.vertices;var reach=lamps.uv3;
+            if(p.Length!=28||reach.Length!=28)throw new InvalidOperationException("Signal group");
+            for(int i=8;i<p.Length;i++){
+                int j=i/4-3;
+                p[i]=j<0?Tip+U*6.074f:Vector3.Lerp(Start,Elbow,j/3f)+V(-1.24f,4.274f,.328f);
+                reach[i].y=j<0?.432f:.284f;
+            }
+            var box=lamps.bounds;
+            lamps.vertices=p;lamps.uv3=reach;lamps.bounds=box;
+            EditorUtility.SetDirty(lamps);AssetDatabase.SaveAssetIfDirty(lamps);
+            Debug.Log("TIDE_RIG old triangles="+string.Join(",",lifted)+" triangles="+indices.Count/3+" vertices="+vertices.Count);
+            return IslandDrive.Save(craft,key);
+        }
         readonly System.Random random=new System.Random(1787);
         readonly ReefMesh highlights=new ReefMesh();
         static readonly Vector3 Station=V(-39,0,-99),Start=V(-53,0,-184.4744f),Elbow=Start+V(4,0,15),Tip=Elbow+V(18,0,5);
@@ -240,6 +470,10 @@ public static partial class TideHouse
                 float a=j*2.399963f;
                 Block(V(Cos(a)*R(8,13),0,Sin(a)*R(7.21f,9.65f)),R(.47f,1.16f),R(.53f,1.15f),R(.07f,.68f),.62f,Tone());
             }
+        }
+        void SetDome(float depth){
+            int n=highlights.attachments.Count;
+            for(int j=n-4;j<n;j++)highlights.attachments[j]=new Vector2(-1,depth);
         }
         void LightStation()
         {
@@ -333,7 +567,8 @@ public static partial class TideHouse
             Band(Vector3.zero,5.78f,6.30f,.405f,.405f,0xff3924,2);
             Band(Vector3.zero,6.30f,6.67f,.65f,.071f,0xd13f2d,Lacquer);
             Box(V(0,2.756f,.89f),.54f,1.49f,.22f,0x431d1a);
-            highlights.Point(Tip+V(0,6.074f,.419f),2.97f,2,new Color(1,.083f,.018f));
+            highlights.Point(Tip+V(0,6.074f,0),2.97f,2,new Color(1,.083f,.018f));
+            SetDome(.432f);
             for(int j=0;j<4;j++){
                 origin=Vector3.Lerp(Start,Elbow,j/3f)+V(-1.24f,0,.328f);
                 Band(Vector3.zero,1.42f,1.83f,.214f,.16f,0x4b5156,0,8,true);
@@ -341,7 +576,8 @@ public static partial class TideHouse
                 Band(Vector3.zero,3.997f,4.08f,.23f,.32f,Gunmetal,0,10,true);
                 Band(Vector3.zero,4.08f,4.44f,.24f,.267f,0xfbbc7a,2,10);
                 Band(Vector3.zero,4.44f,4.55f,.392f,.11f,Gunmetal,0,10,true);
-                highlights.Point(origin+V(.13f,4.274f,.267f),2.09f,j+1,new Color(.92f,.516f,.215f));
+                highlights.Point(origin+V(0,4.274f,0),2.09f,j+1,new Color(.92f,.516f,.215f));
+                SetDome(.284f);
             }
             // Carry a narrow landing over the wave cap. Both halves have equal risers
             // and leave the full seawall intact on either side, even on a sloping street.
@@ -374,23 +610,7 @@ public static partial class TideHouse
                     }
                 }
             }
-            var along=(Tip-Elbow).normalized;
-            var side=Vector3.Cross(Vector3.up,along);
-            for(int j=0;j<3;j++){
-                int i=(j+1)%3;
-                var rope=Elbow+along*(5.36f+4.89f*j);
-                origin=rope+side*(3.41f+.29f*j);
-                turn=Quaternion.FromToRotation(Vector3.right,along)*Quaternion.Euler(0,-1+j*3,0);
-                afloat=1;
-                Hull(new[]{0x285471,0x307975,0x2d5c81}[i],new[]{0xbd7445,0xdbc7a4,0xd9a046}[i],i);
-                var near=origin+turn*V(-1.47f,.749f,.52f);
-                var far=rope-along*1.75f+side*1.64f+Vector3.up*1.521f;
-                turn=Quaternion.identity;
-                var mid=(near+far)*.5f-Vector3.up*.25f;
-                Rod(near-origin,mid-origin,.021f,0xa69164);
-                afloat=0;
-                Rod(mid-origin,far-origin,.021f,0xa69164);
-            }
+            PrepareFleet();
         }
 
         // All five ships use a single launch mesh. The old weather clock and the two

@@ -24,8 +24,9 @@ Shader "Tide House/Inlet haze"{
       float4 cam=mul(UNITY_MATRIX_MV,v.p);
       float dist=length(cam.xyz);
       float rain=saturate(_RainIntensity+.64*_SnowAmount);
-      cam.xy+=v.uv.xy*v.uv.z*(1+.36*rain);
-      cam.z+=min(.364,v.uv.z*.24);
+      float advance=min(.364,v.uv.z*.24);
+      cam.xyz*=1-min(.35,advance/max(.01,dist));
+      cam.xy+=v.uv.xy*v.uv.z*(1+.36*rain)*lerp(.67,1,smoothstep(4,23,dist));
       o.pos=mul(UNITY_MATRIX_P,cam);
       o.uv=v.uv.xy;
       float mist=exp2(-max(0,dist-43)*(.00173+.0064*_RainIntensity+.0043*_SnowAmount));
