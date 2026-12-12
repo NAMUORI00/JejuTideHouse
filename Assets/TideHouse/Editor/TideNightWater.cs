@@ -110,10 +110,40 @@ public static partial class TideHouse
         }
         return m.Save("Moon jelly bell and oral arms",5.6f);
     }
+    // Leave clearance for the bell and the delayed tail, including the
+    // strongest current over the 64 second cycle. The high point of the
+    // basalt is at (12.12, -1.79, -5.43). Keep its silhouette clear.
+    static Vector3[] JellyStations()=>new[]{
+        V(10.60f,-2.32f,-4.36f), V(12.40f,-2.39f,-3.51f),
+        V(11.02f,-1.77f,-7.30f), V(9.32f,-2.55f,-7.28f),
+        V(14.31f,-1.95f,-4.63f), V(14.68f,-2.95f,-8.76f),
+        V(9.76f,-1.59f,-5.08f), V(7.85f,-2.06f,2.42f)
+    };
+
+    [MenuItem("Tide House/Coast/Clear the jellyfish drift")]
+    public static void ClearJellyDrift()
+    {
+        var scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+        if(scene.path!=ScenePath||EditorApplication.isPlayingOrWillChangePlaymode)
+            throw new System.InvalidOperationException("Open the water house");
+        var swarm=JellyStations();
+        var root=GameObject.Find("05 | Night reef").transform;
+        for(int i=0;i<swarm.Length;i++){
+            var body=root.Find("Drifting moon jelly "+(i+1));
+            if(!body||body.GetComponentInChildren<Collider>(true)||
+               !body.Find("Moon jelly").GetComponent<MeshRenderer>().sharedMaterial.GetFloat("_Jelly").Equals(1f))
+                throw new System.InvalidOperationException("Check reef rig "+i);
+            if((body.localPosition-swarm[i]).sqrMagnitude<1e-9f)continue;
+            body.localPosition=swarm[i];
+            EditorUtility.SetDirty(body);
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(scene);
+        }
+    }
+
     static void ReefGarden(Transform root,Material corals,Material medusae,Material glints)
     {
         var jelly=MoonJelly();
-        Vector3[] swarm={V(10.6f,-2.32f,-4.36f),V(12.45f,-2.88f,-6.18f),V(11.02f,-1.77f,-7.30f),V(10.05f,-2.81f,-6.75f),V(13.85f,-2.13f,-4.76f),V(14.68f,-2.95f,-8.76f),V(9.76f,-1.59f,-5.08f),V(7.85f,-2.06f,2.42f)};
+        var swarm=JellyStations();
         for(int i=0;i<swarm.Length;i++){
             var body=In("Drifting moon jelly "+(i+1),swarm[i],71*i,root);
             body.localScale=Vector3.one*(.65f+.13f*(i*3%5));WaterShape(body,"Moon jelly",jelly,medusae);
