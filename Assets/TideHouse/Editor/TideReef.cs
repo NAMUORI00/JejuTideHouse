@@ -133,8 +133,8 @@ public static partial class TideHouse
     {
         rotors=new Transform[3];
         for(int i=0;i<3;i++){
-            var farm=In("Offshore turbine "+(i+1),TurbineSite(i),-8+i*11,ocean);
-            farm.localScale=Vector3.one*(.74f+i*.075f);
+            var farm=In("Offshore turbine "+(i+1),TurbineSite(i),CoastWindYaw,ocean);
+            farm.localScale=Vector3.one*TurbineScale(i);
             Prop("OffshoreTower",Vector3.zero,0,1,farm);
             rotors[i]=In("Rotor bearing",V(0,25.30f,0),0,farm);
             Prop("OffshoreRotor",Vector3.zero,0,1,rotors[i]);}

@@ -184,7 +184,43 @@ public static partial class TideHouse
         Rod(land,"Beacon cap",foot+Vector3.up*4.86f,foot+Vector3.up*5.03f,.52f,paint);
     }
 
-    static Vector3 TurbineSite(int i)=>V(37+i*24,-.60f,-113-i*8);
+    // Both rooms look out along local -Z, from opposite shores. The
+    // mainland machines look along +Z there, hence -Z on the water.
+    const float CoastWindYaw=180f;
+    static float TurbineScale(int i)=>.74f+i*.075f;
+    static Vector3 TurbineSite(int i)
+    {
+        // The tower is 1.25 m behind the rotor origin. Rotate around its
+        // seabed footing, rather than shifting the base when turning the hub.
+        var tower=V(0,0,-1.25f*TurbineScale(i));
+        var foot=V(37+i*24,-.60f,-113-i*8)+Quaternion.Euler(0,-8+i*11,0)*tower;
+        return foot-Quaternion.Euler(0,CoastWindYaw,0)*tower;
+    }
+    static void FaceMainlandWind(Transform water)
+    {
+        for(int i=0;i<3;i++){
+            var farm=water.Find("Offshore turbine "+(i+1));
+            if(!farm || !farm.Find("OffshoreTower") || !farm.Find("Rotor bearing/OffshoreRotor") ||
+               (farm.localScale-Vector3.one*TurbineScale(i)).sqrMagnitude>.000001f)
+                throw new System.Exception("Check the offshore tower and hub");
+            farm.localPosition=TurbineSite(i);
+            farm.localRotation=Quaternion.Euler(0,CoastWindYaw,0);
+            EditorUtility.SetDirty(farm);
+        }
+    }
+
+    [MenuItem("Tide House/Coast/Face the shared offshore wind")]
+    public static void AlignCoastWind()
+    {
+        var scene=SceneManager.GetActiveScene();
+        if(scene.path!=ScenePath)throw new System.Exception("Expected Tide House");
+        var wx=Object.FindObjectOfType<JejuTimeWeatherController>();
+        if(!wx || !wx.fixedNight || wx.windTurbineRotors.Length!=3)throw new System.Exception("Check the offshore climate");
+        FaceMainlandWind(GameObject.Find("02 | Open sea").transform);
+        foreach(var bearing in wx.windTurbineRotors)
+            if(!bearing || Vector3.Dot(bearing.forward,Vector3.back)<.99999f)throw new System.Exception("Rotor axes disagree");
+        EditorSceneManager.MarkSceneDirty(scene);
+    }
 
     static void OuterRocks(Transform water)
     {
@@ -220,7 +256,7 @@ public static partial class TideHouse
             if(child.name==MainlandName || child.name=="Town shore" || child.name=="WestInlandHomes" || child.name=="Distant cape")
                 Object.DestroyImmediate(child.gameObject);
         }
-        for(int i=0;i<3;i++)water.Find("Offshore turbine "+(i+1)).localPosition=TurbineSite(i);
+        FaceMainlandWind(water);
         OuterRocks(water);
         BuildMainland(water);
         FitSharedCoast();
