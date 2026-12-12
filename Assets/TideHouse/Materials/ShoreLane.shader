@@ -1,7 +1,10 @@
 Shader "Jeju/Shore Lane"
 {
  Properties {
-  _Wetness("Wet",Range(0,1))=0
+  _TrafficA("Towards the bay",Vector)=(0,0,0,0)
+  _TrafficB("Towards town",Vector)=(0,0,0,0)
+  _VillageLight("Inlet light",2D)="black"{}
+        _Wetness("Wet",Range(0,1))=0
   _SnowAmount("Snow",Range(0,1))=0
   _RainIntensity("Rain",Range(0,1))=0
   _SkyTint("Sky",Color)=(.6,.75,.82,1)
@@ -13,8 +16,29 @@ Shader "Jeju/Shore Lane"
   #pragma target 3.0
   #pragma surface surf Standard
   half _Wetness,_SnowAmount,_Distant;
-  half4 _SkyTint;
+  sampler2D _VillageLight;
+    half4 _SkyTint;
   struct Input {float4 color:COLOR;float3 worldPos;};
+  float4 _TrafficA,_TrafficB;
+  // Low beams and tyre shadows follow the vehicle. In a mirror both use the same
+  // world-space footprint and do not depend on camera direction.
+  half3 Passing(float2 xz,float4 vehicle){
+    float gate=length(vehicle.zw);
+    float2 delta=xz-vehicle.xy;
+    float2 axis=vehicle.zw/max(gate,.0001);
+    float along=dot(delta,axis);
+    float across=abs(dot(delta,float2(-axis.y,axis.x)));
+    half2 d=abs(float2(across,along));
+    half shade=(1-smoothstep(.54,1.14,d.x))*(1-smoothstep(1.22,2.11,d.y));
+    half2 offset=d-half2(.739,1.198);
+    half tyre=exp2(-dot(offset,offset)*46);
+    float reach=max(0,along-1.69);
+    float cone=(across-.53)/( .286+.186*reach );
+    half head=smoothstep(1.62,2.25,along)*exp2(-cone*cone-.286*reach)*(1-smoothstep(6.9,9.47,reach));
+    half2 rear=half2((across-.546)*3.8,(along+1.95)*1.55);
+    half tail=exp2(-dot(rear,rear));
+    return gate*half3(saturate(.69*shade+.5*tyre),head,tail);
+  }
   float grit(float2 p){float3 q=frac(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return frac((q.x+q.y)*q.z);}
   void surf(Input i,inout SurfaceOutputStandard o)
   {
@@ -63,6 +87,15 @@ Shader "Jeju/Shore Lane"
     o.Smoothness=.14+.31*_Wetness*(1-frost);
     o.Metallic=0;
     o.Emission=_SkyTint.rgb*(.012+_Wetness*.023)+.095*_Distant*tint;
+    half3 wash=tex2D(_VillageLight,(i.worldPos.xz+float2(288,275))/float2(576,144)).rgb;
+    half3 lantern=wash.g*half3(.96,.514,.236)+wash.b*half3(.431,.527,.586);
+    half highWall=step(.5,i.color.b);
+    o.Emission+=lantern*(tint+.035)*(1-.58*highWall)*(1-.16*_Wetness);
+    half3 moving=Passing(xz,_TrafficA)+Passing(xz,_TrafficB);
+    moving*=1-step(.5,i.color.b);
+    o.Albedo*=1-moving.r;
+    o.Emission*=1-.85*moving.r;
+    o.Emission+=(half3(.304,.254,.176)*moving.g+half3(.196,.024,.006)*moving.b)*(.66+.43*_Wetness);
     o.Alpha=1;
   }
   ENDCG

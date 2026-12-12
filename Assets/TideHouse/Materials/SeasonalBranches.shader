@@ -27,6 +27,9 @@ Shader "Jeju/Seasonal Branches"
    {
     Out o; UNITY_SETUP_INSTANCE_ID(v); UNITY_INITIALIZE_OUTPUT(Out,o); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
     o.botanical=float3(v.tex,step(.01,v.tint.a)*(1-_Distant)*step(-.1,v.tex.x));
+    float ridge=step(1.9,v.tex.x);
+    o.botanical.x-=2*ridge;
+    o.botanical.z+=ridge;
     float3 col=v.tint.rgb;
     float3 n=UnityObjectToWorldNormal(v.normal);
     float sun=.25+.68*saturate(dot(n,_WorldSpaceLightPos0.xyz)*.56+.44);
@@ -47,15 +50,12 @@ Shader "Jeju/Seasonal Branches"
      col=lerp(col,float3(.68,.73,.74),_Canopy.z*saturate(n.y+.12));
     } else col=lerp(col,float3(.41,.42,.44),saturate(n.y)*_Canopy.z*.54);
     o.world=mul(unity_ObjectToWorld,v.vertex).xyz;
-    // On the far bank only the lamp-facing sides pick up the warm spill.
-    float burl=saturate(.46+.28*sin(v.pivot.x*4.21+v.pivot.y*2.79)+.26*n.y);
-    float falloff=.14+.86*smoothstep(.32,.97,.5+.5*sin(v.pivot.z*.79+v.pivot.x*.69));
-    float3 street=col*float3(.122,.074,.035)*_Distant*_Canopy.y*falloff*saturate(.8-n.y);
+    float3 street=col*float3(.29,.185,.119)*_Distant*_Canopy.y;
     col*=lerp(float3(.60,.64,.69),float3(.11,.164,.23),_Canopy.y)+_LightColor0.rgb*sun*.72;
-    col*=lerp(1,.69*(.57+.54*burl),_Canopy.y*_Distant);
-    col+=street;
+    col+=street+col*float3(.47,.132,.071)*ridge*(.48+.5*sin(o.world.x*.414));
+    col=lerp(col,col*float3(.98,.966,.918)*(.8+.38*v.tint.g)+float3(.003,.005,.006),ridge);
     col*=1-.24*_Canopy.w;
-    o.rgb=lerp(col,lerp(half3(.39,.50,.61),half3(.032,.052,.084),_Canopy.y),.146*_Distant);
+    o.rgb=lerp(col,lerp(half3(.39,.50,.61),half3(.032,.052,.084),_Canopy.y),.24*_Distant);
     o.pos=UnityObjectToClipPos(v.vertex);
     UNITY_TRANSFER_FOG(o,o.pos);return o;
    }
@@ -63,17 +63,15 @@ Shader "Jeju/Seasonal Branches"
     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
     half3 c=i.rgb;
     if(i.botanical.z>.5){
-     half4 leaves=tex2Dbias(_MainTex,float4(i.botanical.xy,0,-.62));
-     clip(leaves.a-.215);
+     float hillside=step(1.5,i.botanical.z);
+     half4 leaves=tex2Dbias(_MainTex,float4(i.botanical.xy,0,lerp(-.62,-.32,hillside)));
+     clip(leaves.a-(.215+.052*hillside));
      half shade=saturate(dot(leaves.rgb,half3(.22,.64,.14))*3.14);
      c*=.45+.86*shade;
      c=lerp(c,c*half3(.36,.27,.18),saturate((leaves.r-leaves.g)*17));
     }
     float3 p=i.world;
-    if(_Distant>.5){
-      float patch=sin(4.39*p.x+6.2*p.z-3.73*p.y)*sin(4.98*p.y+7.71*p.z);
-      c*=.95+.115*patch;
-    }
+    if(i.botanical.z>1.5)c=lerp(c,lerp(half3(.194,.265,.326),half3(.014,.024,.041),_Canopy.y),.135);
     float fine=sin(p.x*38+p.z*21)*sin(p.y*41+p.z*16);
     c*=1+.087*fine*(1-smoothstep(6,21,length(UnityWorldSpaceViewDir(p))));
     UNITY_APPLY_FOG(i.fogCoord,c);return half4(c,1);

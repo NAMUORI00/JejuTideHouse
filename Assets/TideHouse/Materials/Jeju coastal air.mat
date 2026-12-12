@@ -27,6 +27,10 @@ Material:
         m_Texture: {fileID: 2800000, guid: 5b9f2660b6ca467db3c663902eb54aa5, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _VillageLight:
+        m_Texture: {fileID: 2800000, guid: 558c410775eaa7849880f61073c92321, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
     - _AlpineSnow: 1
@@ -35,5 +39,6 @@ Material:
     - _SnowAmount: 0
     - _Wetness: 0.46545532
     m_Colors:
+    - _Seasons: {r: 0, g: 1, b: 0, a: 0}
     - _SkyTint: {r: 0.086657844, g: 0.12522404, b: 0.1986695, a: 0.691424}
   m_BuildTextureStacks: []

@@ -144,6 +144,30 @@ Shader "Custom/JejuProceduralSky"
                 return area*(exp2(-1.8*r2)+.075*exp2(-.10*r2));
             }
 
+            // Zenith-centred stereographic map. Each eye samples the same set of
+            // celestial directions. Angular filtering conserves light as each star
+            // passes through fractional pixel coverage without a screen-space dither.
+            float3 islandStars(float3 d,float spacing,float radius,float phase,float footprint,float field){
+                float density=1+d.y;
+                float2 cell=d.xz*(spacing/density)+phase;
+                float3 r=frac(floor(cell).xyx*float3(.1093,.1251,.1321)+float3(phase,.28,.59));
+                r+=dot(r,r.zxy+21.77);
+                float3 seed=frac((r.xxy+r.yzz)*r.zyx);
+                float2 delta=(frac(cell)-lerp(.18,.82,seed.xy))*(density/spacing);
+                float u=frac(seed.x*13.37+seed.y*57.2);
+                float mass=u*u;mass*=mass;mass*=mass;
+                float size=radius*(.482+.826*mass);
+                float area=size*size;
+                float width=area+.47*footprint*footprint;
+                float rr=dot(delta,delta)/width;
+                float rare=step(.903,u);
+                float fill=saturate(.182*density*density+.24*field);
+                float energy=step(seed.z,fill)*area/width;
+                float starProfile=exp2(-1.81*rr)+(.012+.029*rare)*exp2(-.105*rr);
+                float spectrum=frac(seed.x*6.33+seed.y*3.46);
+                float3 tint=lerp(float3(.498,.673,.998),float3(1,.767,.478),smoothstep(.39,.95,spectrum));
+                return tint*starProfile*energy*(.161+.741*mass);
+            }
             float _MarinePhase;
             #include "../../TideHouse/Materials/TideMeteors.cginc"
 
@@ -276,14 +300,23 @@ Shader "Custom/JejuProceduralSky"
                     float2 polar=float2(atan2(d.x,-d.z)*.159154943+.5,asin(clamp(y,0,1))*.63661977);
                     // Explicit gradients keep the longitude seam from leaking the lowest mip.
                     float2 dx=ddx(polar),dy=ddy(polar);dx.x-=round(dx.x);dy.x-=round(dy.x);
-                    float3 galaxy=tex2Dgrad(_StarryTex,polar,dx,dy).rgb;
+                    // Separate the photograph's low-frequency dust from the light
+                    // sources. Keep the original dark lanes, colour and orientation.
+                    float3 broad=tex2Dlod(_StarryTex,float4(polar,0,4.19)).rgb;
+                    float3 source=tex2Dgrad(_StarryTex,polar,dx,dy).rgb;
+                    float3 galaxy=lerp(broad,min(source,broad*1.074+.00024),.594);
+                    galaxy=max(0,galaxy-.0046)*float3(.71,.782,.896);
                     float veil=skyTransmission*clearVis*smoothstep(.024,.18,y)*_StarIntensity;
                     // Separate the warm galactic core from its blue outer dust without lifting the empty sky.
                     float dust=dot(galaxy,float3(.22,.68,.10));
                     float dustLane=smoothstep(.010,.095,dust)*(1-smoothstep(.12,.42,dust));
                     float core=pow(saturate(dot(d,normalize(float3(-.08,.41,-1)))),6);
                     galaxy*=lerp(float3(.85,.98,1.13),float3(1.41,1.09,.91),core*dustLane);
-                    clearSky += galaxy*veil*(1-.45*pow(sunDot,145));
+                    float angle=clamp(max(length(ddx(d)),length(ddy(d))),.00021,.0075);
+                    float bridge=smoothstep(.005,.098,dust);
+                    float3 points=islandStars(d,43,.00136,.746,angle,bridge);
+                    points+=islandStars(d,94,.000734,.413,angle,bridge)*.93;
+                    clearSky+=(galaxy+points*1.58)*veil*(1-.54*pow(sunDot,145));
                     float3 streaks=TideMeteor(d,_MarinePhase,8,9);
                     if(_MarinePhase>=24 && _MarinePhase<48){
                         float peak=_MarinePhase-24;

@@ -511,6 +511,8 @@ namespace JejuCozyLoft
         public Material eastBody, westBody;
         public float eastMetres, westMetres;
         public Material coastalRoad, seasonalCrown, seasonalHills;
+        public Material islandWoodland;
+        public Vector4[] eastSuspension, westSuspension;
 
         // Follow the instance clock without a network object or a physics simulation.
         private void MoveCoast(double seconds, bool west)
@@ -523,20 +525,41 @@ namespace JejuCozyLoft
             float duration = length / (west ? 4.95f : 5.38f);
             float t = CycleSeconds(seconds + (west ? 21.0 : 0.0), duration + (west ? 40.0 : 31.0));
             bool visible = t < duration;
-            if (car.gameObject.activeSelf != visible) car.gameObject.SetActive(visible);
+            if (car.gameObject.activeSelf != visible){
+                car.gameObject.SetActive(visible);
+                if(!visible && coastalRoad!=null && coastalRoad.HasProperty("_TrafficA"))
+                    coastalRoad.SetVector(west?"_TrafficB":"_TrafficA",Vector4.zero);
+            }
             if (!visible) return;
             float progress = t / duration;
             float f = progress * (trace.Length - 1);
             int i = Mathf.Min((int)f, trace.Length-2);
             Vector3 a=trace[Mathf.Max(i-1,0)], b=trace[i], c=trace[i+1], d=trace[Mathf.Min(i+2,trace.Length-1)];
             Vector3 heading=Vector3.Lerp(c-a,d-b,f-i);
-            car.SetPositionAndRotation(Vector3.Lerp(b,c,f-i),Quaternion.LookRotation(heading));
+            // All shoreline geometry is a child of the floating reference frame.
+            // Store the route pose in that same space, including its vertical swell.
+            car.localPosition=Vector3.Lerp(b,c,f-i);
+            car.localRotation=Quaternion.LookRotation(heading);
             Material paint=west ? westBody : eastBody;
             if (paint!=null)
             {
                 float dist=progress*length;
                 float fade=Mathf.SmoothStep(0f,1f,Mathf.Min(dist,length-dist)/8f);
                 paint.SetVector("_Drive",new Vector4(dist/.297f,fade,coastDusk,_surfaceWetness));
+                Vector4[] ride=west?westSuspension:eastSuspension;
+                if(ride!=null && ride.Length>1){
+                    float cursor=progress*(ride.Length-1);
+                    int slot=Mathf.Min((int)cursor,ride.Length-2);
+                    paint.SetVector("_Travel",Vector4.Lerp(ride[slot],ride[slot+1],cursor-slot));
+                }
+                if(coastalRoad!=null && coastalRoad.HasProperty("_TrafficA")){
+                    Vector3 p=car.position;
+                    // Assign the flattened vector explicitly. Mutating Normalize() on a struct
+                    // can leave the original slope-dependent XZ length in the Udon VM.
+                    Vector3 forward=car.forward;
+                    Vector2 axis=new Vector2(forward.x,forward.z).normalized;
+                    coastalRoad.SetVector(west?"_TrafficB":"_TrafficA",new Vector4(p.x,p.z,axis.x*fade,axis.y*fade));
+                }
             }
         }
 
@@ -1019,6 +1042,7 @@ namespace JejuCozyLoft
                 seasonalCrown.SetVector("_Canopy",new Vector4(windFront,darkness,_snowAccumulation,_smoothRain));
             }
             if (seasonalHills != null) seasonalHills.SetVector("_Seasons",seasons);
+            if (islandWoodland != null) islandWoodland.SetVector("_Seasons",seasons);
             float warmSeason = seasons.x * .74f + seasons.z * .44f;
             Color seasonalTint = new Color(1f+.042f*warmSeason-.056f*seasons.w,
                 1f+.008f*seasons.x-.024f*seasons.w,1f-.056f*warmSeason+.016f*seasons.w);

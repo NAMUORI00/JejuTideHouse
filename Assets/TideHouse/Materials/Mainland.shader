@@ -2,6 +2,7 @@ Shader "Tide House/Mainland"
 {
     Properties
     {
+        _VillageLight("Inlet light",2D)="black"{}
         _Forest ("Jeju woodland", 2D) = "gray" {}
         _Seasons ("Spring summer autumn winter",Vector)=(0,1,0,0)
         _SkyTint ("Horizon", Color) = (.58,.70,.80,1)
@@ -25,7 +26,8 @@ Shader "Tide House/Mainland"
             #include "UnityCG.cginc"
             #include "TidePhotoColor.cginc"
             #include "Lighting.cginc"
-            half4 _SkyTint,_Seasons;
+            sampler2D _VillageLight;
+    half4 _SkyTint,_Seasons;
             sampler2D _Forest;
             half _Night, _RainIntensity, _Wetness, _SnowAmount, _AlpineSnow;
             struct Attributes
@@ -83,6 +85,11 @@ Shader "Tide House/Mainland"
                 half mist=1-exp(-max(0,i.distance-105)*(.00105+.0038*_RainIntensity+.00095*_SnowAmount));
                 half3 aerial=_SkyTint.rgb*half3(.86,.95,1.05);
                 half3 lit=surface*i.light;
+                float2 bayCoord=(i.land.xz+float2(288,275))/float2(576,144);
+                half3 wash=tex2D(_VillageLight,bayCoord).rgb;
+                half mask=(1-detail)*(1-smoothstep(65,90,i.inland))*smoothstep(1.5,4.8,i.inland)*smoothstep(.93,2.38,i.land.y);
+                lit*=1-.71*wash.r*mask;
+                lit+=mask*surface*(wash.g*half3(.485,.241,.084)+wash.b*half3(.194,.222,.241));
                 float dusk=smoothstep(.20,.90,_Night);
                 if(i.color.a<.15){
                     // The low-alpha band encodes the output of individual rooms. Adjacent

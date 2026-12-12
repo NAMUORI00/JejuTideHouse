@@ -2,6 +2,7 @@ Shader "JejuCozyLoft/JejuCinemaSea"
 {
     Properties
     {
+        [NoScaleOffset] _Inlet ("Coastal bearings",2D)="black"{}
         _FleetGlow ("Fishing grounds",Float)=0
         _DeepColor ("Deep Sea Color", Color) = (0.04, 0.12, 0.22, 1)
         _ShallowColor ("Shallow Horizon Color", Color) = (0.14, 0.34, 0.46, 1)
@@ -54,6 +55,7 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
+            sampler2D _Inlet;
             float _FleetGlow;
             float4 _Ground0,_Ground1,_Ground2,_Ground3,_Ground4;
             float hash21(float2 p)
@@ -224,6 +226,26 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 // camera is fixed to the cabin. Only shade the portion of sea near the buoys.
                 float2 station=mul(unity_ObjectToWorld,float4(0,0,0,1)).xz+float2(-39,-99);
                 float2 rel=wp.xz-station;
+                float2 basePos=station-float2(-39,-99);
+                float2 offshore=wp.xz-basePos;
+                // Only the island-facing slice receives light from the village.
+                // Reconstruct the source in world space, including the cabin's drift.
+                UNITY_BRANCH if(offshore.y< -31 && abs(offshore.x)<225 && offshore.y> -206){
+                    float2 centre=_WorldSpaceCameraPos.xz-basePos;
+                    float2 look=normalize(offshore-centre);
+                    float2 sight=centre+look*(182-dot(centre,look));
+                    float u=normalize(sight).x*.5+.5;
+                    float4 street=tex2Dlod(_Inlet,float4(u,.5,0,0));
+                    float2 bulb=street.xy+basePos;
+                    float breakup=lerp(smoothstep(.37,.80,hC+N.z*.69+.67*(surf.grain-.5)),.13+.54*wavelets,unresolved);
+                    float pulse=pow(saturate(.65*breakup+.6*reach-.145),2);
+                    float ribbon=SeaLight(wp.xz+float2(.741,.31)*(reach-.5),bulb,.794,.082,.044,.088+.95*pulse);
+                    float2 shore=bulb-wp.xz;
+                    float along=length(shore);
+                    float fall=smoothstep(31,72,-offshore.y)*(1-smoothstep(74,131,along));
+                    half3 tint=lerp(half3(.208,.101,.031),half3(.085,.141,.182),street.z);
+                    col+=tint*street.w*fall*ribbon*(1-.51*_RainIntensity-.281*winterMist);
+                }
                 UNITY_BRANCH if (abs(rel.x)<42 && rel.y<71 && rel.y> -98) {
                     float along=length(rel*float2(.078,.125));
                     float breaker=vnoise(rel*.38+N.xz*1.2-float2(.09,.19)*t);
