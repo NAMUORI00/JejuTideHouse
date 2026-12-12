@@ -223,6 +223,7 @@ public static partial class TideHouse
         for(int i=0;i<3;i++)water.Find("Offshore turbine "+(i+1)).localPosition=TurbineSite(i);
         OuterRocks(water);
         BuildMainland(water);
+        FitSharedCoast();
         var wx=Object.FindObjectOfType<JejuTimeWeatherController>();
         wx.nightFleetBoats[1].position=MiddleFishingGround;
         wx.nightFleetBasePositions[1]=MiddleFishingGround;

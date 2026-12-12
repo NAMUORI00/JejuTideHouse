@@ -322,6 +322,8 @@ namespace JejuCozyLoft
             UpdateWindTurbines(nowSec, Time.deltaTime);
             MoveVillageTraffic(nowSec, true);
             MoveVillageTraffic(nowSec, false);
+            MoveCoast(nowSec, false);
+            MoveCoast(nowSec, true);
             RotateMarineBeacon(nowSec);
             _tickTimer += Time.deltaTime;
             if (_tickTimer >= 0.15f)
@@ -404,11 +406,27 @@ namespace JejuCozyLoft
         private int lastRealSecond = -1;
         private int lastRealMinute = -1; // minute of day in UTC+9
 
+        // Both locations share a four-hour cycle on the same KST clock, including late joins.
+        // Snow can advance the winter canopy locally without resetting the calendar.
+        private float seasonHour;
+        private Vector4 ShoreSeasons()
+        {
+            float year = Mathf.Repeat(seasonHour, 4f);
+            float a = Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.22f,.78f,year-Mathf.Floor(year)));
+            Vector4 weights = year<1f ? new Vector4(1f-a,a,0,0) :
+                              year<2f ? new Vector4(0,1f-a,a,0) :
+                              year<3f ? new Vector4(0,0,1f-a,a) : new Vector4(a,0,0,1f-a);
+            float frost = Mathf.SmoothStep(0f,1f,Mathf.Clamp01(_snowAccumulation*1.32f+_smoothSnow*.44f));
+            return Vector4.Lerp(weights,new Vector4(0,0,0,1),frost);
+        }
+
+
         private void UpdateRealClocks()
         {
             DateTime utc = Networking.GetNetworkDateTime();
             if (utc.Year < 2000) utc = DateTime.UtcNow;
             DateTime local = utc.AddHours(9);
+            seasonHour = local.Hour % 4 + local.Minute / 60f + local.Second / 3600f;
             int minuteOfDay = local.Hour * 60 + local.Minute;
             if (local.Second == lastRealSecond && minuteOfDay == lastRealMinute) return;
             lastRealSecond = local.Second;
@@ -487,6 +505,43 @@ namespace JejuCozyLoft
             return (float)(seconds-Math.Floor(seconds/period)*period);
         }
 
+        [Header("Coastal drive, metres sampled along each lane")]
+        public Transform eastCompact, westCompact;
+        public Vector3[] eastTrace, westTrace;
+        public Material eastBody, westBody;
+        public float eastMetres, westMetres;
+        public Material coastalRoad, seasonalCrown, seasonalHills;
+
+        // Follow the instance clock without a network object or a physics simulation.
+        private void MoveCoast(double seconds, bool west)
+        {
+            Transform car = west ? westCompact : eastCompact;
+            if (car == null) return;
+            Vector3[] trace = west ? westTrace : eastTrace;
+            if (trace == null || trace.Length < 3) return;
+            float length = west ? westMetres : eastMetres;
+            float duration = length / (west ? 4.95f : 5.38f);
+            float t = CycleSeconds(seconds + (west ? 21.0 : 0.0), duration + (west ? 40.0 : 31.0));
+            bool visible = t < duration;
+            if (car.gameObject.activeSelf != visible) car.gameObject.SetActive(visible);
+            if (!visible) return;
+            float progress = t / duration;
+            float f = progress * (trace.Length - 1);
+            int i = Mathf.Min((int)f, trace.Length-2);
+            Vector3 a=trace[Mathf.Max(i-1,0)], b=trace[i], c=trace[i+1], d=trace[Mathf.Min(i+2,trace.Length-1)];
+            Vector3 heading=Vector3.Lerp(c-a,d-b,f-i);
+            car.SetPositionAndRotation(Vector3.Lerp(b,c,f-i),Quaternion.LookRotation(heading));
+            Material paint=west ? westBody : eastBody;
+            if (paint!=null)
+            {
+                float dist=progress*length;
+                float fade=Mathf.SmoothStep(0f,1f,Mathf.Min(dist,length-dist)/8f);
+                paint.SetVector("_Drive",new Vector4(dist/.297f,fade,coastDusk,_surfaceWetness));
+            }
+        }
+
+
+        private float coastDusk;
         private void MoveVillageTraffic(double seconds,bool bus)
         {
             Transform vehicle=bus?routeBus:passingCar;
@@ -956,6 +1011,18 @@ namespace JejuCozyLoft
             if(districtRoadLamp!=null)districtRoadLamp.SetColor("_EmissionColor",new Color(.88f,.72f,.52f)*darkness*1.18f);
             float clearVis = 1f - overcast * 0.85f;
             float dayVis = Mathf.Clamp01(1f - nightW - sunsetW * 0.75f);
+            coastDusk=darkness;
+            Vector4 seasons = ShoreSeasons();
+            if (seasonalCrown != null)
+            {
+                seasonalCrown.SetVector("_Seasons",seasons);
+                seasonalCrown.SetVector("_Canopy",new Vector4(windFront,darkness,_snowAccumulation,_smoothRain));
+            }
+            if (seasonalHills != null) seasonalHills.SetVector("_Seasons",seasons);
+            float warmSeason = seasons.x * .74f + seasons.z * .44f;
+            Color seasonalTint = new Color(1f+.042f*warmSeason-.056f*seasons.w,
+                1f+.008f*seasons.x-.024f*seasons.w,1f-.056f*warmSeason+.016f*seasons.w);
+            float winterCloud = 1f-.16f*_smoothSnow;
 
             // Continuous Sun/Moon Trajectory
             float elevRad = (gameHour - 6.0f) / 12.6f * Mathf.PI;
@@ -983,6 +1050,7 @@ namespace JejuCozyLoft
             celCol = Color.Lerp(celCol, nightMoonCol, nightW);
             celCol = Color.Lerp(celCol, stormCol, overcast * 0.82f);
 
+            celCol *= seasonalTint * winterCloud;
             // Cloud & gust solar modulation for organic sunlight feel
             float sunCloudDim = Mathf.Lerp(1.0f, 0.86f + 0.14f * cloudWobble, dayVis);
             float baseSunIntensity = Mathf.Lerp(.22f,Mathf.Lerp(.91f,.66f,sunsetW),solarWeight);
@@ -1006,14 +1074,17 @@ namespace JejuCozyLoft
             if(submergedSurfaces!=null)
                 for(int j=0;j<submergedSurfaces.Length;j++)SetMarineDaylight(submergedSurfaces[j],coastSun,marineClockOffset);
             sunBreak=Mathf.Max(sunBreak,passingShower*solarWeight*.86f);
-            float flash=CoastalStorm(serverSec,_smoothRain,_smoothSnow);
-            float finalSun = (baseSunIntensity * sunCloudDim * (1f+.29f*sunBreak)+flash*.23f)* _brightnessMultiplier;
+            float flash=.46f*CoastalStorm(serverSec,_smoothRain,_smoothSnow);
+            float noon=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.13f,.68f,toLight.y))*dayVis*(1f-overcast);
+            float finalSun=(baseSunIntensity*sunCloudDim*(1f-.155f*noon)*(1f+(.22f-.095f*noon)*sunBreak)+flash*.12f)*_brightnessMultiplier;
 
             Color zenithCol = Color.Lerp(new Color(0.20f, 0.46f, 0.82f), new Color(0.16f, 0.20f, 0.42f), sunsetW);
             zenithCol = Color.Lerp(zenithCol, new Color(0.03f, 0.05f, 0.14f), nightW);
             Color horizonCol = Color.Lerp(new Color(0.76f, 0.88f, 0.96f), new Color(0.92f, 0.54f, 0.34f), sunsetW);
             horizonCol = Color.Lerp(horizonCol, new Color(0.10f, 0.16f, 0.30f), nightW);
 
+            zenithCol *= seasonalTint * winterCloud;
+            horizonCol *= seasonalTint * winterCloud;
             if (skyboxMaterial != null)
             {
                 skyboxMaterial.SetColor("_ZenithColor", zenithCol * _brightnessMultiplier);
@@ -1031,14 +1102,14 @@ namespace JejuCozyLoft
                 skyboxMaterial.SetVector("_CloudFlow",new Vector4(2.38f*Mathf.Sin(low),1.24f*Mathf.Cos(low),2.65f*Mathf.Sin(high),1.83f*Mathf.Cos(high)));
                 skyboxMaterial.SetFloat("_DistantLightning",flash);
                 float bow=passingShower*solarWeight*Mathf.SmoothStep(0,1,Mathf.InverseLerp(.71f,.54f,toLight.y));
-                skyboxMaterial.SetVector("_CoastalSky",new Vector4(bow,lowDeck,offshore,offshore>0f?OffshoreFlash(serverSec):0f));
+                skyboxMaterial.SetVector("_CoastalSky",new Vector4(bow,lowDeck,offshore,offshore>0f ? .52f*OffshoreFlash(serverSec):0f));
                 skyboxMaterial.SetFloat("_CloudCoverage",Mathf.Clamp01(.40f+cloudWobble*.19f+overcast*.39f-.22f*sunBreak));
                 skyboxMaterial.SetFloat("_SunsetWeight", sunsetW);
                 skyboxMaterial.SetFloat("_NightWeight", nightW);
                 skyboxMaterial.SetFloat("_SeaWind",windFront);
                 skyboxMaterial.SetFloat("_OvercastWeight", overcast);
                 skyboxMaterial.SetFloat("_SnowTint", snowTint);
-                skyboxMaterial.SetFloat("_Exposure", Mathf.Clamp(0.88f * _brightnessMultiplier, 0.35f, 1.10f));
+                skyboxMaterial.SetFloat("_Exposure", Mathf.Clamp(0.88f * _brightnessMultiplier * winterCloud, 0.35f, 1.10f));
                 RenderSettings.skybox = skyboxMaterial;
             }
 
@@ -1060,7 +1131,7 @@ namespace JejuCozyLoft
             ambCol = Color.Lerp(ambCol, new Color(0.11f, 0.14f, 0.21f), nightW);
             Color stormAmb = Color.Lerp(new Color(0.16f, 0.21f, 0.27f), new Color(0.28f, 0.31f, 0.38f), snowTint);
             stormAmb *= Mathf.Lerp(1.0f, 0.48f, nightW);
-            ambCol = Color.Lerp(ambCol, stormAmb, overcast * 0.85f);
+            ambCol = Color.Lerp(ambCol, stormAmb, overcast * 0.85f) * seasonalTint * winterCloud;
             RenderSettings.ambientLight = ambCol * _brightnessMultiplier * viewingTint;
 
             Color fogCol = Color.Lerp(new Color(0.68f, 0.80f, 0.90f), new Color(0.74f, 0.54f, 0.42f), sunsetW);
@@ -1219,17 +1290,17 @@ namespace JejuCozyLoft
             float eavesSnowFactor = WeatherRamp(0.03f, 0.95f, eavesSnowRaw);
 
             float fireflyFactor = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.28f,.80f,nightW)) * Mathf.Clamp01(1f-precip*1.65f);
-            float petalFactor = Mathf.Clamp01(dayVis * (1f - precip * 1.4f)) * .20f;
+            float petalFactor = Mathf.Clamp01(dayVis * (1f - precip * 1.4f)) * .27f * seasons.x;
             float pulse = (float)((serverSec % 17.0 + 17.0) % 17.0);
             float stormSurfFactor = pulse < 1.9f ? WeatherRamp(.28f, .76f, _smoothRain) * (1f - .70f * nightW) : 0f;
 
-            SetParticleIntensity(rainParticles, _baseRainRate, rainFactor);
-            SetParticleIntensity(rainSplashParticles, _baseRainSplashRate, rainSplashFactor);
-            SetParticleIntensity(snowParticles, _baseSnowRate, snowFactor);
+            SetParticleIntensity(rainParticles, _baseRainRate, rainFactor * .87f);
+            SetParticleIntensity(rainSplashParticles, _baseRainSplashRate, rainSplashFactor * .78f);
+            SetParticleIntensity(snowParticles, _baseSnowRate, snowFactor * .88f);
             SetParticleIntensity(harborRainParticles, 240f, Mathf.Max(rainFactor,passingShower*.86f));
-            SetParticleIntensity(harborSnowParticles, 64f, snowFactor);
-            SetParticleIntensity(courtRainParticles, _baseCourtRainRate, rainFactor);
-            SetParticleIntensity(courtSnowParticles, _baseCourtSnowRate, snowFactor);
+            SetParticleIntensity(harborSnowParticles, 64f, snowFactor * .88f);
+            SetParticleIntensity(courtRainParticles, _baseCourtRainRate, rainFactor * .87f);
+            SetParticleIntensity(courtSnowParticles, _baseCourtSnowRate, snowFactor * .88f);
             if (reedMaterial != null)
             {
                 reedMaterial.SetFloat("_WindStrength", Mathf.Lerp(.085f, .32f, Mathf.Clamp01(gust * .62f + precip * .20f + windFront * .35f)));

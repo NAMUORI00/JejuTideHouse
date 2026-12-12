@@ -3,6 +3,7 @@ Shader "Tide House/Mainland"
     Properties
     {
         _Forest ("Jeju woodland", 2D) = "gray" {}
+        _Seasons ("Spring summer autumn winter",Vector)=(0,1,0,0)
         _SkyTint ("Horizon", Color) = (.58,.70,.80,1)
         _RainIntensity ("Rain", Range(0,1)) = 0
         _Wetness ("Coastal wetness", Range(0,1)) = 0
@@ -24,7 +25,7 @@ Shader "Tide House/Mainland"
             #include "UnityCG.cginc"
             #include "TidePhotoColor.cginc"
             #include "Lighting.cginc"
-            half4 _SkyTint;
+            half4 _SkyTint,_Seasons;
             sampler2D _Forest;
             half _Night, _RainIntensity, _Wetness, _SnowAmount, _AlpineSnow;
             struct Attributes
@@ -71,6 +72,13 @@ Shader "Tide House/Mainland"
                 pigment+= (1-detail)*(meadow*lerp(half3(.024,.059,.015),half3(.17,.16,.044),canopy)
                           +bluff*half3(.057,.051,.038)*(.65+.35*sin(i.land.y*5.2+i.land.x*.085)));
                 pigment*=lerp(half3(.83,.96,.81),half3(1.13,1.13,.91),canopy)*(1-detail)+detail;
+                float region=.5+.25*cos(i.land.x*.094+i.land.z*.137)+.25*sin(i.land.x*.22-i.land.z*.081);
+                float grove=region*smoothstep(.06,.24,i.color.g)*smoothstep(-.018,.047,i.color.g-i.color.r);
+                float alpine=smoothstep(10,72,i.land.y);
+                pigment*=lerp(half3(1,1,1),half3(.78,.95,1.04),alpine*.66);
+                pigment=lerp(pigment,pigment*half3(1.34,1.15,.86),grove*_Seasons.x);
+                pigment=lerp(pigment,half3(.49,.219,.082),grove*_Seasons.z*.78);
+                pigment*=1-_Seasons.w*(.105+.32*grove);
                 half3 surface=lerp(pigment*lerp(textureTone,1,detail)*(1-.16*_Wetness),half3(.77,.80,.79),snow*.88);
                 half mist=1-exp(-max(0,i.distance-105)*(.00105+.0038*_RainIntensity+.00095*_SnowAmount));
                 half3 aerial=_SkyTint.rgb*half3(.86,.95,1.05);

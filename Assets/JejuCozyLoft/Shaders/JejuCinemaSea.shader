@@ -22,6 +22,7 @@ Shader "JejuCozyLoft/JejuCinemaSea"
         {
             Tags { "LightMode"="ForwardBase" }
             CGPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_fog
@@ -55,14 +56,6 @@ Shader "JejuCozyLoft/JejuCinemaSea"
 
             float _FleetGlow;
             float4 _Ground0,_Ground1,_Ground2,_Ground3,_Ground4;
-            float LampTrack(float2 p,float4 boat,float chop){
-                float2 view=normalize(_WorldSpaceCameraPos.xz-boat.xz+.00001);
-                float2 off=p-boat.xz;float along=dot(view,off);
-                float across=abs(dot(float2(-view.y,view.x),off));
-                float width=.84+.16*max(along,0);
-                float envelope=exp(-across*across/(width*width))*exp(-max(along,0)*.10)*smoothstep(-1.0,.3,along);
-                return boat.w*envelope*smoothstep(.44,.71,chop);
-            }
             float hash21(float2 p)
             {
                 p = frac(p * float2(123.34, 456.21));
@@ -82,15 +75,7 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
             }
 
-            float waveFbm(float2 p, float t)
-            {
-                // Elongated coastal ocean wave swells (wider along X horizon, tighter along Z depth)
-                float2 q1 = float2(p.x * 0.14 + t * 0.18, p.y * 0.46 - t * 0.34);
-                float2 q2 = float2(p.x * 0.31 - t * 0.24, p.y * 0.92 - t * 0.52);
-                float2 q3 = float2(p.x * 0.72 + t * 0.38, p.y * 1.95 + t * 0.65);
-                float n = vnoise(q1) * 0.54 + vnoise(q2 + 13.7) * 0.30 + vnoise(q3 + 29.3) * 0.16;
-                return n;
-            }
+            #include "JejuSeaDetail.cginc"
 
             v2f vert(appdata v)
             {
@@ -98,8 +83,7 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 float4 wp = mul(unity_ObjectToWorld, v.vertex);
-                float t = _Time.y * (0.75 + _Wetness * 0.55);
-                wp.y += sin(wp.z * 0.28 - t * 1.15 + wp.x * 0.06) * 0.10 + cos(wp.x * 0.14 + wp.z * 0.18 - t * 0.85) * 0.07;
+                wp.y += SeaSwell(wp.xz, _Time.y);
                 o.worldPos = wp.xyz;
                 o.pos = mul(UNITY_MATRIX_VP, wp);
                 UNITY_TRANSFER_FOG(o, o.pos);
@@ -113,14 +97,18 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 float t = _Time.y;
                 float3 V = normalize(_WorldSpaceCameraPos - wp);
 
-                // Smooth organic FBM ocean normal via finite differences (zero periodic polka-dots!)
-                float eps = 0.28;
-                float hC = waveFbm(wp.xz, t);
-                float hX = waveFbm(wp.xz + float2(eps, 0.0), t);
-                float hZ = waveFbm(wp.xz + float2(0.0, eps), t);
+                float rippleFootprint = max(length(ddx(wp.xz)),length(ddy(wp.xz)));
+                float unresolved = smoothstep(.17,1.65,rippleFootprint);
                 float wind = saturate(_CrownGust.x);
-                float chop = 0.38 + _Wetness * 0.26 + _RainIntensity * 0.16 + wind*.43;
-                float3 N = normalize(float3((hC - hX) * chop * 3.0, 1.0, (hC - hZ) * chop * 3.8));
+                SeaSurface surf = SeaDetail(wp.xz,t,rippleFootprint,wind);
+                float3 N = surf.normal;
+                float hC = surf.height;
+                float glimmer = smoothstep(.37,.72,surf.grain + N.z*.72);
+                float chopLight = lerp(.16+.84*glimmer,.50,unresolved);
+                float2 longUV = float2(dot(wp.xz,float2(.13,.042)),dot(wp.xz,float2(-.024,.26)));
+                float reach = vnoise(longUV+float2(t*.091,t*-.22));
+                float wavelets = smoothstep(.30,.76,reach+.68*N.z+.34*(surf.grain-.5));
+                float horizonMask = smoothstep(.012,.13,rippleFootprint)*(1-smoothstep(1.3,5,rippleFootprint));
 
                 // Day/Sunset/Night adaptive water luminance driven by active ambient & directional light
                 float3 amb = max(UNITY_LIGHTMODEL_AMBIENT.rgb, float3(0.04, 0.06, 0.10));
@@ -133,22 +121,9 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 float hullDist = length(max(abs(wp.xz-float2(0,-1.50))-float2(6.80,7.30),0.0));
                 float shallowMask = (.32+.28*vnoise(wp.xz*.094+23.4))*exp(-length(wp.xz-float2(9,-4))*.037);
 
-                // Grazing Fresnel + Dynamic 24h Time-Matched Sky Horizon Reflection (no stale sunset probe bleed at night!)
-                // A distant screen pixel spans many ripples. Average unresolved normals before Fresnel and specular lighting.
-                float rippleFootprint=max(length(ddx(wp.xz)),length(ddy(wp.xz)));
-                float unresolved=smoothstep(.17,1.65,rippleFootprint);
-                N=normalize(lerp(N,float3(0,1,0),unresolved*.83));
-                // Long swell and short crossing capillaries travel in different directions.
-                // Match the derivative of the displaced mesh before adding fine wave normals.
-                float st=t*(.75+_Wetness*.55);
-                float slopeA=.10*cos(wp.z*.28-st*1.15+wp.x*.06);
-                float slopeB=-.07*sin(wp.x*.14+wp.z*.18-st*.85);
-                float2 k=float2(.79,.61), crosswind=float2(-.38,.925);
-                float packet=.55+.45*sin(dot(wp.xz,float2(.29,-.14))-.28*t);
-                float2 capSlope=k*cos(dot(wp.xz,k)*6.4-t*2.15+.9*hC)*.038*packet
-                               +crosswind*cos(dot(wp.xz,crosswind)*9.1+t*2.78)*.021;
-                N=normalize(N+float3(-(.06*slopeA+.14*slopeB),0,-(.28*slopeA+.18*slopeB))
-                         +float3(capSlope.x,0,capSlope.y)*(1-smoothstep(.045,.48,rippleFootprint))*(.68+wind));
+                // _SnowAmount measures snow left on land. A saturated blue horizon
+                // means the sky has cleared even if the snow has yet to melt.
+                float winterMist = _SnowAmount*smoothstep(.37,.64,_SkyTint.r/max(_SkyTint.b,.001));
                 float ndotv = saturate(dot(N, V));
                 float fresnel = pow(1.0 - ndotv, 3.4);
                 float3 skyReflect = lerp(amb * 1.15, _SkyTint.rgb * (0.65 + 0.45 * dayFactor), 0.78);
@@ -162,7 +137,7 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 float swellRibbon = smoothstep(0.56, 0.82, hC) * (0.045 + _Wetness * 0.055);
                 waterCol += (amb * 0.85 + sunCol * 0.35) * swellRibbon * (1.0-unresolved*.86);
 
-                float wash = saturate((waveFbm(wp.xz*2.5,t)-.47)*3.6 + .13*sin(wp.z*4.1+t*1.6));
+                float wash = saturate((.61*surf.grain+.39*hC-.47)*3.6 + .13*sin(wp.z*4.1+t*1.6)*(1-unresolved));
                 waterCol *= 1.0 - .17*exp(-hullDist*1.3);
                 // Trace the rounded hull perimeter; a filled rectangle reads as a flat patch from the terrace.
                 float2 hullEdge=abs(wp.xz-float2(0,-1.50))-float2(5.92,6.40);
@@ -170,7 +145,7 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 float foamMask=(1-smoothstep(.02,.17+.17*_Wetness,abs(hullSdf-.035-.05*hC)))*wash*(.20+.26*wind);
                 float3 foamTint = lerp(amb * 1.45 + float3(0.24, 0.32, 0.42), float3(0.92, 0.94, 0.96), dayFactor);
                 waterCol = lerp(waterCol, foamTint, foamMask * (0.58 + _Wetness * 0.22));
-                float caps = smoothstep(.61,.80,hC)*smoothstep(.45,.80,wash)*wind*wind;
+                float caps = smoothstep(.63,.84,hC)*smoothstep(.42,.85,wash)*wind*wind*(1-unresolved);
                 waterCol = lerp(waterCol,foamTint,caps*(.52-.36*unresolved));
 
                 // Shimmering sunset / moonlit specular highlight highway on wave facets
@@ -183,17 +158,29 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 // Winter mist veil during snow
                 float3 col = waterCol + specCol;
                 if (_CoastSun.w < .99) {
-                    float shelter=saturate(.72*_RainIntensity+.28*wind);
+                    float shelter=saturate(.72*_RainIntensity+.28*wind+.6*winterMist);
                     float3 R=reflect(-V,N);
                     float skyAngle=smoothstep(.015,.70,R.y);
                     half3 nightSky=lerp(_SkyTint.rgb*half3(.51,.59,.74),half3(.014,.024,.060),skyAngle);
                     float shelf=vnoise(wp.xz*.17+5);
                     half3 depth=lerp(half3(.004,.009,.022),half3(.007,.033,.041),shallowMask*(.48+.52*shelf));
                     float moonDot=saturate(dot(N,normalize(normalize(_CoastSun.xyz)+V)));
-                    float gloss=lerp(185,62,shelter);
-                    float moon=pow(moonDot,gloss)*(.22+.78*smoothstep(.26,.71,hC))*(1-.73*shelter);
+                    float gloss=lerp(225,66,shelter);
+                    float moon=pow(moonDot,gloss)*(.22+.78*smoothstep(.26,.71,hC))*(1-.85*shelter);
+                    // Break up the moon path into short, silver facets with a softer halo beneath.
+                    moon *= (.28 + 1.65*chopLight)*(1-.69*shelter);
+                    moon += .10*pow(moonDot,36)*(1-.87*shelter);
+                    float haze = saturate(_RainIntensity*.56 + winterMist*.71);
+                    nightSky = lerp(nightSky,half3(.073,.097,.132)*(.74+.55*skyAngle),haze);
+                    float facets = saturate(.50 + 2.05*N.z + .71*(surf.grain-.5));
+                    depth *= lerp(.63,1.41,facets);
+                    nightSky *= lerp(.74,1.25,facets);
+                    depth += half3(.001,.012,.012)*shallowMask*(.25+.75*hC);
                     half3 moonWater=lerp(depth,nightSky,.07+.87*fresnel)+half3(.27,.35,.47)*moon;
-                    moonWater=lerp(moonWater,foamTint,.66*foamMask+.30*caps);
+                    moonWater=lerp(moonWater,foamTint,.66*foamMask+.23*caps);
+                    // Warm window light decays just outside the cabin footprint.
+                    float pool = exp2(-hullDist*1.05)*smoothstep(.18,.82,hC+.55*(surf.grain-.5));
+                    moonWater += half3(.103,.051,.014)*pool*chopLight;
                     col=lerp(col,moonWater,1-_CoastSun.w);
                 }
                 UNITY_BRANCH if(_CoastSun.w>.001) {
@@ -217,16 +204,29 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                     float2 glintUV=float2(wp.x*8.9+wp.z*2.8,wp.z*15.7-wp.x*2.7);
                     float grain=vnoise(glintUV+drift*3+float2(wash,hC)*1.2);
                     float glints=lerp(smoothstep(.56,.84,grain),.19,smoothstep(.28,1.1,rippleFootprint*12));
-                    float shimmer=(pow(along,12)*crest*(.22+.78*wash)+facets*.58)*(.08+1.04*comb)*(.09+1.70*glints)*(1-.86*unresolved);
+                    float shimmer=(pow(along,12)*crest*(.22+.78*wash)+facets*.49)*(.08+1.04*comb)*(.09+1.28*glints)*(1-.86*unresolved);
                     col+=half3(.89,.77,.51)*shimmer*_CoastSun.w*(.63+.37*shoal);
                 }
                 if(_FleetGlow>.002){
-                    float chop=waveFbm(wp.xz*1.45,t);
-                    float warm=LampTrack(wp.xz,_Ground0,chop)+LampTrack(wp.xz,_Ground2,chop)+LampTrack(wp.xz,_Ground3,chop);
-                    float cool=LampTrack(wp.xz,_Ground1,chop)+LampTrack(wp.xz,_Ground4,chop);
+                    // Once individual ripples are subpixel, retain the transverse
+                    // variation of the lamp tracks rather than five flat discs.
+                    float grain = reach;
+                    float streak = lerp(smoothstep(.34,.72,hC+N.z+.42*(surf.grain-.5)),
+                                        .09+.59*lerp(grain,.45,smoothstep(1.6,5,rippleFootprint)),unresolved);
+                    float warm = _Ground0.w*SeaLight(wp.xz,_Ground0.xz,.85,.124,.092,streak)
+                               + _Ground2.w*SeaLight(wp.xz,_Ground2.xz,.85,.124,.092,streak)
+                               + _Ground3.w*SeaLight(wp.xz,_Ground3.xz,.85,.124,.092,streak);
+                    float cool = _Ground1.w*SeaLight(wp.xz,_Ground1.xz,.85,.124,.092,streak)
+                               + _Ground4.w*SeaLight(wp.xz,_Ground4.xz,.85,.124,.092,streak);
                     col+=_FleetGlow*(float3(.85,.47,.16)*warm+float3(.34,.63,.91)*cool);
                 }
-                col = lerp(col, col * 0.82 + amb * 0.55 + float3(0.10, 0.14, 0.18), _SnowAmount * 0.35);
+                // A thin stripe of broken water on gusty crests, with a
+                // low-frequency fallback beyond the resolution of the ripple field.
+                col *= 1 + horizonMask*(wavelets-.5)*(.34+.23*wind);
+                float tips = smoothstep(.69,.96,surf.grain+.52*N.z)*smoothstep(.55,.79,hC);
+                col += foamTint*tips*(.019+.27*wind*wind)*(1-unresolved);
+                col += float3(.104,.145,.174)*surf.rain*(.72+dayFactor);
+                col = lerp(col, col * 0.82 + amb * 0.55 + float3(0.10, 0.14, 0.18), winterMist * 0.17);
 
                 float distanceXZ = length(wp.xz-_WorldSpaceCameraPos.xz);
                 float saltHaze = smoothstep(52.0, 490.0, distanceXZ)*(.18+.22*_RainIntensity);

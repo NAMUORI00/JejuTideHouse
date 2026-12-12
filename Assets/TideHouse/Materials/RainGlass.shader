@@ -24,27 +24,52 @@ Shader "Tide House/Rain glass"
             struct Input {float4 vertex:POSITION;float3 normal:NORMAL;UNITY_VERTEX_INPUT_INSTANCE_ID};
             struct Output {float4 pos:SV_POSITION;float3 w:TEXCOORD0;float3 n:TEXCOORD1;UNITY_VERTEX_OUTPUT_STEREO};
             Output vert(Input v){Output o;UNITY_SETUP_INSTANCE_ID(v);UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);o.pos=UnityObjectToClipPos(v.vertex);o.w=mul(unity_ObjectToWorld,v.vertex).xyz;o.n=UnityObjectToWorldNormal(v.normal);return o;}
-            float noise1(float2 p){return frac(sin(dot(p,float2(33.21,87.77)))*4375.26);}
+            float noise1(float2 p)
+            {
+                p=frac(p*float2(.1031,.0973));
+                p+=dot(p,p.yx+33.33);
+                return frac((p.x+p.y)*p.x);
+            }
             half4 frag(Output i):SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
                 float overhead=step(.7,abs(i.n.y));
                 float2 uv=overhead>.5 ? i.w.xz : float2(abs(i.n.x)>.6?i.w.z:i.w.x,i.w.y);
-                float2 p=uv*float2(21,8);
-                float lane=floor(p.x);
-                p.y+=noise1(float2(lane,1))*6+(1-overhead)*_Time.y*(.19+.31*noise1(float2(lane,3)));
-                float2 id=floor(p);
-                float offset=.18+.64*noise1(id);
-                float2 q=frac(p)-float2(offset,.31);
-                float r=length(q*float2(1,lerp(2.45,1.60,overhead)));
-                // Fade subpixel beads in wide shots. Close rain trails retain their outline.
-                float2 footprint=fwidth(uv*float2(21,8));
-                float width=max(.006,min(.055,.36*max(footprint.x,footprint.y)));
-                float edge=1-smoothstep(.061-width,.061+width,r);
-                float glint=(1-smoothstep(.013,.034,length((q-float2(-.014,.007))*float2(1,2))))*.36;
-                float trail=(1-smoothstep(.004,.016,abs(q.x)))*smoothstep(.018,.080,q.y)*(1-smoothstep(.09,.48,q.y));
-                float rain=(edge*.32+trail*.16*(1-overhead)+glint)*_RainIntensity*step(.30,noise1(id+1.4));
-                float fres=pow(1-abs(dot(normalize(i.n),normalize(_WorldSpaceCameraPos-i.w))),3);
+                float pixel = max(length(ddx(uv)),length(ddy(uv)));
+                half rain=0, glint=0;
+                UNITY_BRANCH if (_RainIntensity>.001 && pixel<.020)
+                {
+                    float2 p = uv*float2(17,7);
+                    float lane = floor(p.x);
+                    float seed = noise1(float2(lane,3));
+                    float clock = _Time.y*(.18+.53*seed);
+                    // A bead sticks, then runs. Its trail follows the same stationary
+                    // meander on the pane rather than sliding sideways with the bead.
+                    p.y += noise1(float2(lane,1))*7 + (1-overhead)*(clock+.124*sin(6.283185*clock));
+                    float2 id = floor(p);
+                    float2 q = frac(p)-float2(.24+.52*noise1(id),.27);
+                    q.x -= .042*sin(uv.y*31+lane*4.6)*(1-overhead);
+                    float size = .038+.057*noise1(id+7.7);
+                    float aa = clamp(pixel*9,.004,.098);
+                    float2 bead = float2(q.x,q.y*lerp(1.73,2.43,overhead));
+                    float r = length(bead);
+                    float fill = 1-smoothstep(size-aa,size+aa,r);
+                    float edge = fill*smoothstep(.37*size,.94*size,r);
+                    float run = (1-smoothstep(.006,.018+aa,abs(q.x)))*smoothstep(.01,.07,q.y)
+                               *(1-smoothstep(.12,.58,q.y))*(1-overhead);
+                    float coverage = smoothstep(.08,.65,noise1(id+1.4))*_RainIntensity;
+                    glint = coverage*fill*(.28*edge + .89*(1-smoothstep(.0,size*.52+aa,
+                                 length(bead-size*float2(-.31,.38)))));
+                    rain = coverage*(.24*fill+.22*edge+.16*run)+glint*.41;
+                    // Smaller stationary beads in the gaps between the long tracks.
+                    float2 dots = uv*39.3;
+                    float2 grid = floor(dots);
+                    float2 tiny = frac(dots)-.19-.62*float2(noise1(grid+3),noise1(grid+6));
+                    float fleck = (1-smoothstep(.021,.092+aa,length(tiny)))*smoothstep(.48,.94,noise1(grid));
+                    rain += .38*fleck*_RainIntensity*(1-smoothstep(.001,.005,pixel));
+                    rain *= 1-smoothstep(.003,.017,pixel);
+                }
+                float fres=pow(saturate(1-abs(dot(normalize(i.n),normalize(_WorldSpaceCameraPos-i.w)))),3);
                 float film=saturate(_Wetness);
                 float pane=.016+fres*(.092+.035*film);
                 float3 colour=lerp(_SkyTint.rgb,float3(.55,.60,.60),.27);
@@ -57,8 +82,7 @@ Shader "Tide House/Rain glass"
                     colour=lerp(colour,smoke+float3(.20,.114,.050)*roomGlow,_RoofFilm);
                     pane+=_RoofFilm*(.16+.16*fres+.045*roomGlow);
                 }
-                return half4(colour+glint*_RainIntensity,
-                             pane+rain*(1-.57*smoothstep(.08,.33,max(footprint.x,footprint.y))));
+                return half4(colour+glint*half3(.76,.85,1),saturate(pane+rain));
             }
             ENDCG
         }
