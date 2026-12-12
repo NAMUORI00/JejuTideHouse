@@ -50,6 +50,7 @@ public static partial class TideHouse
         var land=Group(MainlandName,water);
         var finish=MarineMaterial("Jeju coastal air","Mainland");
         finish.SetTexture("_Forest",Load<Texture2D>(Old+"Textures/hallasan_forest.png"));
+        finish.SetTexture("_ShoreGrain",Load<Material>(Old+"Materials/Inland_Basalt.mat").GetTexture("_MainTex"));
         var terrain=new ReefMesh();
         float[] rows={-5,0,2,5,9,16,25,36,47,58,70,84,100,118,140,162,182,202,218,231,242,251,261,275,292,316,350,400,459};
         const int columns=289;

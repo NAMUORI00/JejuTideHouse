@@ -9,6 +9,7 @@ Shader "Tide House/Mainland"
         [HideInInspector] _RidgeWater("Moisture",Vector)=(0,0,0,0)
         [HideInInspector] _CrownCycle("Seasons",Vector)=(0,1,0,0)
         _VillageLight("Inlet light",2D)="black"{}
+        [NoScaleOffset] _ShoreGrain ("Basalt cleave",2D)="gray"{}
         _Forest ("Jeju woodland", 2D) = "gray" {}
         _Seasons ("Spring summer autumn winter",Vector)=(0,1,0,0)
         _SkyTint ("Horizon", Color) = (.58,.70,.80,1)
@@ -35,7 +36,7 @@ Shader "Tide House/Mainland"
             #include "Summit.cginc"
             sampler2D _VillageLight;
     half4 _SkyTint,_Seasons;
-            sampler2D _Forest;
+            sampler2D _Forest,_ShoreGrain;
             half _Night, _RainIntensity, _Wetness, _SnowAmount, _AlpineSnow;
             struct Attributes
             {
@@ -162,6 +163,35 @@ Shader "Tide House/Mainland"
                     half wisp=sin(.94*pc.x+1.27*pc.y)*sin(.73*pc.y-2.05*pc.x);
                     lit*=1+.061*wisp+leaf*(.16*wisp+.47*fleck-.094);
                     lit=lerp(lit,half3(.096,.113,.134),leaf*_SnowAmount*.36);
+                }
+                // d is measured inland from the real shoreline on both the rock
+                // apron and the mountain skirt. Fade relief well before the roofs.
+                float rockWeight=(1-smoothstep(4.5,9.7,i.inland))*step(-6,i.inland)*
+                                 (1-smoothstep(3.62,5.37,i.land.y))*(1-detail);
+                float3 gx=ddx(i.land),gy=ddy(i.land);
+                UNITY_BRANCH if(rockWeight>.001){
+                    float3 p=i.land;
+                    float3 w=abs(cross(gx,gy));
+                    w/=max(.00000001,max(w.x,max(w.y,w.z)));
+                    w*=w;w*=w;w/=max(.001,w.x+w.y+w.z);
+                    half fine=tex2Dgrad(_ShoreGrain,p.zy*.463+.317,gx.zy*.463,gy.zy*.463).g*w.x+
+                              tex2Dgrad(_ShoreGrain,p.xz*.463,gx.xz*.463,gy.xz*.463).g*w.y+
+                              tex2Dgrad(_ShoreGrain,p.xy*.463+.491,gx.xy*.463,gy.xy*.463).g*w.z;
+                    float3 r=float3(.72,-.19,-.68),s=float3(.46,.86,.29);
+                    half pits=tex2Dgrad(_ShoreGrain,float2(dot(p,r),dot(p,s))*1.31,
+                            float2(dot(gx,r),dot(gx,s))*1.31,float2(dot(gy,r),dot(gy,s))*1.31).g;
+                    half grain=lerp(fine,pits,.29);
+                    half lava=smoothstep(.052,.237,grain);
+                    half3 colour=lerp(half3(.064,.073,.078),half3(.242,.22,.19),lava);
+                    half wet=smoothstep(.06,1.29,p.y+.69*(grain-.187));
+                    half lichen=smoothstep(.262,.396,pits+groves*.44)*saturate(1-abs(p.y-.64)*1.66);
+                    colour=lerp(colour,half3(.135,.158,.089),lichen*.54);
+                    colour*=lerp(half3(.29,.44,.46),half3(.89,.91,.91),wet);
+                    colour*=.62+.73*i.color.g+.72*grain;
+                    half3 rock=colour*(i.light+half3(.012,.019,.032))*(1-.20*_Wetness);
+                    rock+=half3(.004,.009,.015)*(1-wet);
+                    rock+=colour*(wash.g*half3(.24,.129,.058)+wash.b*half3(.121,.142,.185));
+                    lit=lerp(lit,rock,rockWeight);
                 }
                 // Static fittings share the terrain material. Profile carries the
                 // lens output and the top-facing fraction of each pressed cap.

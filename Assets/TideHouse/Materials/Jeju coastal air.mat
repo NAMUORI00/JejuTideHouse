@@ -23,6 +23,10 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
+    - _ShoreGrain:
+        m_Texture: {fileID: 2800000, guid: 8ef4d3e7254baf048962cab871f29775, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _Forest:
         m_Texture: {fileID: 2800000, guid: 5b9f2660b6ca467db3c663902eb54aa5, type: 3}
         m_Scale: {x: 1, y: 1}
