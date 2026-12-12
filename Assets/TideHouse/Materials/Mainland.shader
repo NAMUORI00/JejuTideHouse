@@ -84,7 +84,20 @@ Shader "Tide House/Mainland"
                 half3 aerial=_SkyTint.rgb*half3(.86,.95,1.05);
                 half3 lit=surface*i.light;
                 float dusk=smoothstep(.20,.90,_Night);
-                if(i.color.a<.15) lit=lerp(half3(.10,.18,.20)*i.light,half3(1.02,.53,.21),dusk);
+                if(i.color.a<.15){
+                    // The low-alpha band encodes the output of individual rooms. Adjacent
+                    // muntins and the dimmer curtain edge are geometry, stable for both eyes.
+                    half gain=saturate((i.color.a-.016)*7.68);
+                    half3 lamp=i.color.rgb*half3(1,.68,.39)*(.108+.962*gain*gain);
+                    lit=lerp(half3(.08,.15,.19)*i.light,lamp,dusk);
+                }else if(detail>.5){
+                    float2 pc=float2(i.land.x+i.land.y*.37,i.land.z+i.land.y*.62);
+                    half leaf=smoothstep(.035,.097,i.color.g-i.color.r)*smoothstep(.029,.098,i.color.g-i.color.b);
+                    half fleck=tex2D(_Forest,pc*.198).r;
+                    half wisp=sin(.94*pc.x+1.27*pc.y)*sin(.73*pc.y-2.05*pc.x);
+                    lit*=1+.061*wisp+leaf*(.16*wisp+.47*fleck-.094);
+                    lit=lerp(lit,half3(.096,.113,.134),leaf*_SnowAmount*.36);
+                }
                 // Expose the shaded coastal ridge gently after dark, before the weather haze.
                 half3 color=lerp(TidePhotoColor(lit*(1.035h+.05h*dusk),dusk),aerial,mist);
                 UNITY_APPLY_FOG(i.fogCoord,color);

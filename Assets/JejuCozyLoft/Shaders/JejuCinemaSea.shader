@@ -220,6 +220,27 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                                + _Ground4.w*SeaLight(wp.xz,_Ground4.xz,.85,.124,.092,streak);
                     col+=_FleetGlow*(float3(.85,.47,.16)*warm+float3(.34,.63,.91)*cool);
                 }
+                // The skerry rides in the same reference frame as the water, while the
+                // camera is fixed to the cabin. Only shade the portion of sea near the buoys.
+                float2 station=mul(unity_ObjectToWorld,float4(0,0,0,1)).xz+float2(-39,-99);
+                float2 rel=wp.xz-station;
+                UNITY_BRANCH if (abs(rel.x)<42 && rel.y<71 && rel.y> -98) {
+                    float along=length(rel*float2(.078,.125));
+                    float breaker=vnoise(rel*.38+N.xz*1.2-float2(.09,.19)*t);
+                    float collar=abs(along-.953-.21*(breaker-.5)-.082*sin(t*1.4+rel.x*.58));
+                    float patch=smoothstep(.32,.79,.41*surf.grain+.59*breaker+.17*wavelets);
+                    float froth=(1-smoothstep(.045,.248,collar))*patch;
+                    float shallow=1-smoothstep(.66,2.16,along);
+                    col=lerp(col,col*half3(.58,1.09,.97)+half3(.001,.007,.004),shallow);
+                    col+=half3(.13,.19,.21)*froth*(.83+.45*wind);
+                    float spec=lerp(.015+.93*smoothstep(.35,.79,hC+.74*N.z+.61*(surf.grain-.5)),
+                                     .055+.66*wavelets,unresolved);
+                    float ribbon=SeaLight(wp.xz+float2(.44,.11)*(reach-.5),station,1.21,.073,.047,spec);
+                    float ruby=SeaLight(wp.xz,station+float2(8,-65.474),.91,.048,.084,spec);
+                    float gold=SeaLight(wp.xz,station+float2(-11,-70.15),1.16,.076,.13,spec);
+                    col+=(half3(.514,.285,.103)*ribbon+half3(.582,.039,.007)*ruby+half3(.37,.152,.036)*gold)
+                         *(1-_CoastSun.w)*(1-.61*_RainIntensity-.286*winterMist);
+                }
                 // A thin stripe of broken water on gusty crests, with a
                 // low-frequency fallback beyond the resolution of the ripple field.
                 col *= 1 + horizonMask*(wavelets-.5)*(.34+.23*wind);

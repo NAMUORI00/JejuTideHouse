@@ -47,11 +47,15 @@ Shader "Jeju/Seasonal Branches"
      col=lerp(col,float3(.68,.73,.74),_Canopy.z*saturate(n.y+.12));
     } else col=lerp(col,float3(.41,.42,.44),saturate(n.y)*_Canopy.z*.54);
     o.world=mul(unity_ObjectToWorld,v.vertex).xyz;
-    float3 street=col*float3(.29,.185,.119)*_Distant*_Canopy.y;
+    // On the far bank only the lamp-facing sides pick up the warm spill.
+    float burl=saturate(.46+.28*sin(v.pivot.x*4.21+v.pivot.y*2.79)+.26*n.y);
+    float falloff=.14+.86*smoothstep(.32,.97,.5+.5*sin(v.pivot.z*.79+v.pivot.x*.69));
+    float3 street=col*float3(.122,.074,.035)*_Distant*_Canopy.y*falloff*saturate(.8-n.y);
     col*=lerp(float3(.60,.64,.69),float3(.11,.164,.23),_Canopy.y)+_LightColor0.rgb*sun*.72;
+    col*=lerp(1,.69*(.57+.54*burl),_Canopy.y*_Distant);
     col+=street;
     col*=1-.24*_Canopy.w;
-    o.rgb=lerp(col,lerp(half3(.39,.50,.61),half3(.032,.052,.084),_Canopy.y),.24*_Distant);
+    o.rgb=lerp(col,lerp(half3(.39,.50,.61),half3(.032,.052,.084),_Canopy.y),.146*_Distant);
     o.pos=UnityObjectToClipPos(v.vertex);
     UNITY_TRANSFER_FOG(o,o.pos);return o;
    }
@@ -66,6 +70,10 @@ Shader "Jeju/Seasonal Branches"
      c=lerp(c,c*half3(.36,.27,.18),saturate((leaves.r-leaves.g)*17));
     }
     float3 p=i.world;
+    if(_Distant>.5){
+      float patch=sin(4.39*p.x+6.2*p.z-3.73*p.y)*sin(4.98*p.y+7.71*p.z);
+      c*=.95+.115*patch;
+    }
     float fine=sin(p.x*38+p.z*21)*sin(p.y*41+p.z*16);
     c*=1+.087*fine*(1-smoothstep(6,21,length(UnityWorldSpaceViewDir(p))));
     UNITY_APPLY_FOG(i.fogCoord,c);return half4(c,1);
