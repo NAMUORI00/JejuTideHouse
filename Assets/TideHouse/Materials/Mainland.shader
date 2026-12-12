@@ -40,7 +40,7 @@ Shader "Tide House/Mainland"
             struct Attributes
             {
                 float4 pos:POSITION; float3 normal:NORMAL;
-                half4 color:COLOR; float2 profile:TEXCOORD0;
+                half4 color:COLOR; float4 profile:TEXCOORD0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
             struct Interpolators
@@ -49,6 +49,7 @@ Shader "Tide House/Mainland"
                 float3 land:TEXCOORD0; half3 light:TEXCOORD1;
                 float distance:TEXCOORD2; UNITY_FOG_COORDS(3)
                 float inland:TEXCOORD4;
+                float3 porch:TEXCOORD5;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
             Interpolators vert(Attributes v)
@@ -62,9 +63,58 @@ Shader "Tide House/Mainland"
                 o.light=UNITY_LIGHTMODEL_AMBIENT.rgb*.85+_LightColor0.rgb*(.09+.61*direct);
                 o.color=v.color;
                 o.inland=v.profile.x;
+                o.porch=v.profile.yzw;
                 o.distance=length(mul(UNITY_MATRIX_MV,v.pos).xyz);
                 UNITY_TRANSFER_FOG(o,o.pos);
                 return o;
+            }
+            // Very distant houses share the atmospheric pass. Their metrics are
+            // in metres from a porch lantern and remain locked to its facade.
+            half3 FarmLight(Interpolators i,half3 baseLight,half dusk)
+            {
+                float3 p=i.porch;
+                float2 uv=float2(p.x+p.z*.716,p.y);
+                half nearView=1-smoothstep(36,99,i.distance);
+                half fade=1-smoothstep(.065,.237,max(fwidth(uv.x),fwidth(uv.y)));
+                half relief=nearView*fade;
+                half alpha=i.color.a;
+                half3 paint=i.color.rgb;
+                if(alpha<.15){
+                    float curtain=sin(uv.x*21.6+sin(uv.y*.63))*.044+.938+.036*sin(uv.x*4.73);
+                    half corners=.84+.16*smoothstep(.49,1.56,abs(p.y+.16));
+                    return baseLight*lerp(.953,curtain*corners,relief);
+                }
+                half3 lit=baseLight;
+                if(alpha>.25&&alpha<.303){
+                    // Offset irregular basalt courses with soft mortar beds.
+                    float2 stone=uv*float2(2.073,4.55);
+                    stone.y+=.045*sin(stone.x*3.64)+.028*sin(uv.x*29);
+                    float row=floor(stone.y);
+                    stone.x+=row*.535+sin(row*12.812)*.41+.088*sin(uv.y*17.31);
+                    float2 cell=floor(stone),f=frac(stone);
+                    float seed=frac(dot(frac(cell*.1321),frac(cell.yx*.829)*9.749));
+                    float2 d=abs(f-.5);
+                    float border=max(d.x,d.y)+.076*pow(saturate(min(d.x,d.y)*2),4);
+                    float mortar=smoothstep(.394,.505,border);
+                    float top=(f.y-.5)*.141+.134*smoothstep(.775,.951,f.y);
+                    lit*=lerp(1.01,1.025+seed*.382-.435*mortar+top,relief);
+                }else if(alpha>.331&&alpha<.377){
+                    half rib=pow(saturate(.5+.5*sin(uv.x*24.2)),7);
+                    lit*=1+.191*relief*(rib-.441);
+                    lit=lerp(lit,half3(.255,.292,.325),.316*_SnowAmount);
+                }else if(alpha>.382&&alpha<.413){
+                    half reflection=sin(uv.x*3.14+.379)*.5+.5;
+                    lit+=half3(.009,.017,.027)*lerp(.565,reflection,nearView);
+                }else{
+                    half stucco=sin(uv.x*9.82+sin(uv.y*11.33))*sin(uv.y*15.78);
+                    lit*=1+.048*stucco*relief;
+                }
+                float3 ray=p*float3(.986,.754,1.051);
+                half shade=(1-smoothstep(.0,.245,p.y))*(1-smoothstep(.2,1.16,-p.z));
+                half radius=1-smoothstep(1.23,2.687,length(ray));
+                half glow=shade*radius*(i.inland< -3002?.186:.687)/(.427+dot(ray,ray));
+                lit+=paint*half3(.53,.236,.068)*glow*dusk;
+                return lit;
             }
             half4 frag(Interpolators i):SV_Target
             {
@@ -112,6 +162,7 @@ Shader "Tide House/Mainland"
                     lit*=1+.061*wisp+leaf*(.16*wisp+.47*fleck-.094);
                     lit=lerp(lit,half3(.096,.113,.134),leaf*_SnowAmount*.36);
                 }
+                UNITY_BRANCH if(i.inland< -3000)lit=FarmLight(i,lit,dusk);
                 // Expose the shaded coastal ridge gently after dark, before the weather haze.
                 half3 color=lerp(TidePhotoColor(lit*(1.035h+.05h*dusk),dusk),aerial,mist);
                 UNITY_APPLY_FOG(i.fogCoord,color);
