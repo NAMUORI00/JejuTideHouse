@@ -26,7 +26,32 @@ public class TideLocalViews : UdonSharpBehaviour
         if (player.isLocal) player.SetJumpImpulse(3.55f);
     }
 
-    // No synced variables. Both panels address the same eight local switches.
+
+    [Header("Local switches and dials")]
+    public HarbourSwitch[] fittings;
+
+    private void Seat(int circuit, bool lit, int step)
+    {
+        if (fittings == null) return;
+        for (int i=0; i<fittings.Length; ++i)
+        {
+            HarbourSwitch f=fittings[i];
+            if (f!=null && f.circuit==circuit) f.SetPosition(lit,step);
+        }
+    }
+
+    public void TurnFitting(int number, Vector3 point)
+    {
+        if (switchClick!=null) switchClick.transform.position=point;
+
+        if (number>=0 && number<8) { SwitchLamp(number); return; }
+        if (number==17) ToggleCabinMusic();
+        else if (number==18) ToggleCabinEffects();
+        else return;
+        if (switchClick!=null && !switchClick.mute) switchClick.Play();
+    }
+
+    // The same local lamp can have keys on more than one floor.
     public Light[] cabinLamps;
     public Material[] cabinDiffusers;
     public Text[] cabinState;
@@ -65,6 +90,8 @@ public class TideLocalViews : UdonSharpBehaviour
             cabinMusic.mute=!musicOn || cinema;
             if(cabinMusic.mute){level=0;cabinMusic.volume=0;}
         }
+        Seat(17,musicOn,0);
+        Seat(18,effectsOn,0);
         if(soundReadouts==null) return;
         for(int i=0;i<soundReadouts.Length;i++){
             var readout=soundReadouts[i];if(readout==null)continue;
@@ -114,6 +141,7 @@ public class TideLocalViews : UdonSharpBehaviour
     {
         if(cabinDiffusers != null && cabinDiffusers.Length > index && cabinDiffusers[index] != null)
             cabinDiffusers[index].SetColor("_EmissionColor", lit ? new Color(.50f,.276f,.095f,1) : Color.black);
+        Seat(index,lit,0);
         if(cabinState == null) return;
         for(int n = index; n < cabinState.Length; n += 8)
         {

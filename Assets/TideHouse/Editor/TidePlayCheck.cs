@@ -70,57 +70,34 @@ public static class TidePlayCheck
     }
 
 
-    static void CheckLights(Canvas canvas,float offset){
-        Canvas.ForceUpdateCanvases();
-        var panel=(RectTransform)canvas.transform;
-        var raycaster=panel.GetComponent<GraphicRaycaster>();
-        Demand(panel.GetComponent<VRC.SDK3.Components.VRCUiShape>() && raycaster,"VR/desktop pointer components");
-        var eye=new GameObject("Panel pointer check").AddComponent<Camera>();
-        eye.enabled=false;
-        eye.transform.SetPositionAndRotation(panel.position-panel.forward*.82f+Vector3.up*offset,panel.rotation);
-        var previous=canvas.worldCamera;
-        canvas.worldCamera=eye;
-        try{
-            foreach(var target in panel.GetComponentsInChildren<Selectable>()){
-                var rt=(RectTransform)target.transform;
-                var point=rt.TransformPoint(rt.rect.center);
-                var ray=point-eye.transform.position; eye.nearClipPlane=.02f; eye.fieldOfView=136f; eye.ResetProjectionMatrix();
-                Demand(Physics.Raycast(eye.transform.position,ray.normalized,out var hit,ray.magnitude+.035f,~0,QueryTriggerInteraction.Collide) && hit.transform==panel,"Light control obscured "+panel.name+" "+target.name+" eyeOffset="+offset+" hit="+(hit.transform?hit.transform.name:"NONE"));
-                var hits=new List<RaycastResult>();
-                Canvas.ForceUpdateCanvases();
-                raycaster.Raycast(new PointerEventData(EventSystem.current){position=eye.WorldToScreenPoint(point)},hits);
-                Demand(hits.Count>0 && hits[0].gameObject.GetComponentInParent<Selectable>()==target,"Graphic hit target "+target.name+" skin "+offset+" at "+canvas.name+" ray "+ray+" candidates "+hits.Count+" first "+(hits.Any()?hits[0].gameObject.name:"--")+" rule "+target.targetGraphic.raycastTarget+" depth "+target.targetGraphic.depth+" culled="+target.targetGraphic.canvasRenderer.cull+" screen "+eye.WorldToScreenPoint(point)+" rect "+eye.pixelRect+" main "+Screen.width+"x"+Screen.height+" registered "+GraphicRegistry.GetGraphicsForCanvas(canvas).Count+" controller "+raycaster.GetType().Name+" mat="+eye.worldToCameraMatrix.MultiplyPoint(point)+" screenLocal="+(RectTransformUtility.ScreenPointToLocalPointInRectangle(rt,eye.WorldToScreenPoint(point),eye,out var loc)?loc.ToString():"none")+" bounds="+rt.rect+" corner="+eye.WorldToScreenPoint(rt.TransformPoint(rt.rect.max))+" isCam="+(eye==raycaster.eventCamera)+" block="+raycaster.blockingObjects+" rectContains="+RectTransformUtility.RectangleContainsScreenPoint(rt,eye.WorldToScreenPoint(point),eye)+" raycast="+target.targetGraphic.Raycast(eye.WorldToScreenPoint(point),eye)+" local="+rt.InverseTransformPoint(eye.ScreenToWorldPoint(eye.WorldToScreenPoint(point)))+" z-depth="+Vector3.Dot(target.transform.position-eye.transform.position-eye.transform.forward*eye.nearClipPlane,target.transform.forward)+" evt="+(raycaster.eventCamera?raycaster.eventCamera.name:"---"));
-            }
-        }finally{canvas.worldCamera=previous;Object.DestroyImmediate(eye.gameObject);}
-    }
-
-
     static void CabinLamps(bool restore){
-        var controls=GameObject.Find("Tide light panels").GetComponentsInChildren<Canvas>().OrderBy(a=>a.transform.position.y).ToArray();
-        Demand(controls.Length==2,"Two switch plates");
         var views=Object.FindObjectOfType<TideLocalViews>();
-        var udon=UdonSharpEditorUtility.GetBackingUdonBehaviour(views);
         var lamps=views.cabinLamps;
-        var labels=views.cabinState;
-        Demand(lamps.Length==8 && labels.Length==16 && views.cabinDiffusers.Length==8,"Switch addresses");
-        if(!restore){
-            Physics.SyncTransforms();
-            foreach(var board in controls)
-            foreach(var h in new[]{.54f,1.6f,2.32f}){
-                float floor=board.transform.position.y>3?3.55f:.71f;
-                CheckLights(board,floor+h-board.transform.position.y);
-            }
+        var contacts=views.fittings.OrderBy(k=>k.transform.position.y).ToArray();
+        Demand(!GameObject.Find("Tide light panels") && views.cabinState.Length==0 &&
+            views.soundReadouts.Length==0 && contacts.Length>=12,"Retired panels");
+        Demand(lamps.Length==8 && views.cabinDiffusers.Length==8,"Lamp addresses");
+        foreach(var k in contacts){
+             var key=UdonSharpEditorUtility.GetBackingUdonBehaviour(k);
+             var box=k.GetComponent<BoxCollider>();
+             Demand(k.room==views && key && !key.DisableInteractive && key.proximity>=2.4f &&
+                 box && box.isTrigger && box.enabled && k.cap && k.enamel,"Key "+k.name);
         }
-        var switches=controls[restore?1:0].GetComponentsInChildren<Button>();
         for(int i=0;i<8;i++){
-             Demand(lamps[i].gameObject.activeSelf!=restore,"Lamp state lost across weather "+i);
-             switches[i].onClick.Invoke();
+             var group=contacts.Where(k=>k.circuit==i).ToArray();
+             Demand(group.Length>=1 && lamps[i].gameObject.activeSelf!=restore,"Lamp state lost across weather "+i);
+             var source=restore ? group.Last():group.First();
+             if(restore)foreach(var k in group)
+                 Demand(Quaternion.Angle(k.cap.localRotation,Quaternion.Euler(-k.travel,0,0))<.2f,"Rocker travel "+k.name);
+             UdonSharpEditorUtility.GetBackingUdonBehaviour(source).Interact();
              Demand(lamps[i].gameObject.activeSelf==restore,"Lamp activation "+i);
-             Demand(labels[i].text==(restore?"켬":"끔")&&labels[i].text==labels[8+i].text,"Incorrect labels "+i);
+             Demand(views.switchClick.isPlaying && views.switchClick.spatialBlend>.99f &&
+                 Vector3.Distance(views.switchClick.transform.position,source.transform.position)<.001f,"Located switch click "+i);
+             foreach(var k in group) Demand(k.enamel.sharedMaterial==(restore?k.live:k.idle),"Pilot light "+i);
              Demand((views.cabinDiffusers[i].GetColor("_EmissionColor").r>.1f)==restore,"Emission "+i);
              for(int j=0;j<8;j++)Demand(lamps[j].gameObject.activeSelf==(j<=i?restore:!restore),"Wrong circuit "+i+"/"+j);
         }
-        Debug.Log("CABIN_LIGHTS_OK "+(restore?"8 restored from loft, local state survived rain":"8 off from galley, 60 UI and physics rays at three body heights"));
+        Debug.Log("CABIN_LIGHTS_OK "+(restore?"8 restored from fittings, local state survived rain":"8 off by physical contact, linked stair and landing rockers"));
     }
     static void SelectMode(JejuMirrorController menu,string action)
     {
