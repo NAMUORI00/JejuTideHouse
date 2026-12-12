@@ -58,8 +58,24 @@ Shader "Tide House/Submerged bronze"
                     c+=half3(.022,.019,.012)*shine;
                 } else if(_Kind<2.5){
                     c=half3(.181,.107,.041)*(.43+.45*facing+.48*caustic+graz+.93*shine);
-                } else{
+                } else if(_Kind<3.5){
                     c=i.tint.rgb*lerp(.71,1.05,facing)+i.tint.rgb*(.25*graz+.19*caustic);
+                } else{
+                    // Bronze and black rubber at the ladder have their own
+                    // directional fill. Keep the dive control on its older,
+                    // brighter branch. The fibre falls away across mip levels.
+                    half light=saturate(.46+.44*dot(N,normalize(float3(.63,.74,-.26))));
+                    half submerged=1-smoothstep(-.18,.16,i.w.y);
+                    half alloy=smoothstep(.03,.085,i.tint.r);
+                    half rope=smoothstep(.24,.28,i.tint.r);
+                    half3 reflectSky=lerp(half3(.33,.24,.18),half3(.24,.53,.68),saturate(N.y*.72+.5));
+                    half term=.15+.52*light+.19*graz+.08*caustic;
+                    c=i.tint.rgb*term;
+                    c+=reflectSky*(.009+.065*alloy)*(.13+.62*graz+.4*shine)*(1-rope);
+                    float twist=dot(i.w,float3(73.,137.,-34.));
+                    half braid=cos(twist*6.283185+3*N.x+4*N.z);
+                    c*=1+.115*braid*rope*(1-smoothstep(.12,.52,fwidth(twist)));
+                    c+=half3(.011,.031,.039)*submerged*caustic*(.38+.63*light);
                 }
                 half3 haze=half3(.0048,.024,.048);
                 float transmitted=exp2(-.00117*d*d);

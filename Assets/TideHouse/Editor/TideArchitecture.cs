@@ -83,9 +83,9 @@ public static partial class TideHouse
         foreach(float x in new[]{-6.64f,6.64f}){
             if(x>0){Rail(cabin,V(x,.66f,-8.62f),V(x,.66f,-2.86f));Rail(cabin,V(x,.66f,-1.95f),V(x,.66f,5.65f));}
             else Rail(cabin,V(x,.66f,-8.62f),V(x,.66f,5.65f));
-            foreach(float z in new[]{-2.22f,2.10f,4.55f}){
-                Ell(cabin,"Rubber fender",V(Mathf.Sign(x)*6.83f,.14f,z),V(.19f,.66f,.22f),dark);
-                Rod(cabin,"Fender pendant",V(x,.72f,z+.06f),V(Mathf.Sign(x)*6.83f,.46f,z),.010f,brass);}}
+            foreach(float z in FenderStations(x>0)){
+                Ell(cabin,"Rubber fender",V(Mathf.Sign(x)*6.922f,.14f,z),V(.19f,.66f,.22f),dark);
+                Rod(cabin,"Fender pendant",V(x,.72f,z+.06f),V(Mathf.Sign(x)*6.806f,.697f,z+.017f),.010f,brass);}}
         Rail(cabin,V(-6.64f,.66f,-8.62f),V(6.64f,.66f,-8.62f));Rail(cabin,V(-6.64f,.66f,5.65f),V(6.64f,.66f,5.65f));
         UpperHouse();
     }

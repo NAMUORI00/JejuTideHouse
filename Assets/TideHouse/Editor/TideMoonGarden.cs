@@ -224,6 +224,7 @@ public static partial class TideHouse
         garden.Metalwork();
         garden.Controls(views);
         garden.Garden();
+        SeatBoardingHardware();
         Physics.SyncTransforms();
         if(art.GetComponentsInChildren<Collider>(true).Length>0)throw new Exception("Reef detail must not block travel");
         foreach(var renderer in art.GetComponentsInChildren<MeshRenderer>(true))
