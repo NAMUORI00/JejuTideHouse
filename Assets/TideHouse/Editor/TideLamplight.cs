@@ -5,7 +5,43 @@ using UnityEditor;
 using static UnityEngine.Mathf;
 
 public static partial class TideHouse{
+    public static void RenewLampBearings(){
+        if(UnityEngine.SceneManagement.SceneManager.GetActiveScene().path!=ScenePath||EditorApplication.isPlayingOrWillChangePlaymode)
+            throw new System.InvalidOperationException("Select the coastal scene");
+        var wx=UnityEngine.Object.FindObjectOfType<JejuCozyLoft.JejuTimeWeatherController>();
+        if(!wx||!wx.fixedNight||!wx.fleetSea)throw new System.InvalidOperationException("Sea finish required");
+        var inlet=ShoreDistrict.Bearings();
+        if(wx.fleetSea.GetTexture("_Inlet")!=inlet||inlet.width!=2048||inlet.height!=2)
+            throw new System.InvalidOperationException("Unexpected harbour texture");
+    }
     sealed partial class ShoreDistrict {
+        // Store the real light on either side of a sight line. Texels contain
+        // positions, never interpolated positions for fictitious lamps.
+        public static Texture2D Bearings()
+        {
+            var lamps=new List<Vector4>();
+            for(int j=0;j<22;j++)lamps.Add(Source(j));
+            float Angle(Vector4 p)=>p.x/Sqrt(p.x*p.x+p.y*p.y);
+            var ordered=lamps.OrderBy(Angle).ToArray();
+            const int width=2048;
+            var field=new Texture2D(width,2,TextureFormat.RGBAHalf,false,true){
+                name="Inlet bearings",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+            int index=1;
+            for(int k=0;k<width;k++){
+                float heading=(k+.5f)*2/width-1;
+                while(index<ordered.Length-1&&Angle(ordered[index])<heading)index++;
+                field.SetPixel(k,0,(Color)ordered[index-1]);
+                field.SetPixel(k,1,(Color)ordered[index]);
+            }
+            field.Apply(false,true);
+            return IslandDrive.Save(field,Dir+"Inlet bearings.asset");
+        }
+        static Vector4 Source(int j)
+        {
+            float x=j*17.65f-186;
+            var o=Road(x)+ToSea(x)*2.463f+Vector3.up*(4.622f+.18f*Sin(j*5.2f));
+            return new Vector4(o.x,o.z,j%4==1?.946f:.128f,.936f+.128f*Cos(j*19.29f));
+        }
         readonly List<Vector3> stars=new List<Vector3>();
         readonly List<Vector4> radii=new List<Vector4>();
         readonly List<Color32> glints=new List<Color32>();
@@ -28,7 +64,7 @@ public static partial class TideHouse{
                 bool cool=j%4==1;
                 float k=.936f+.128f*Cos(j*19.29f);
                 Glimmer(o,1.997f,k*.873f,cool?Ink(205,227,242):Ink(255,183,84));
-                bearings.Add(new Vector4(o.x,o.z,cool?.946f:.128f,k));
+                bearings.Add(Source(j));
             }
             // Existing recessed alley lanterns are encoded as small luminous faces.
             var lanes=island.Find("Seolchon inland roads").GetComponent<MeshFilter>().sharedMesh;
@@ -41,21 +77,9 @@ public static partial class TideHouse{
                 marks.Add(p);Glimmer(p-up*.064f,1.36f,.49f,Ink(255,178,97));
                 Spot(p,6.49f,0,.51f,.087f);
             }
-            const int size=1024;
-            var img=new Texture2D(size,1,TextureFormat.RGBAHalf,false,true){name="Inlet bearings",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
-            for(int k=0;k<size;k++){
-                float bearing=((k+.5f)/size-.5f)*2;
-                float delta=100;Vector4 closest=Vector4.zero;
-                foreach(var p in bearings){
-                    float t=Abs(p.x/Sqrt(p.x*p.x+p.y*p.y)-bearing);
-                    if(t<delta){closest=p;delta=t;}
-                }
-                img.SetPixel(k,0,(Color)closest);
-            }
-            img.Apply(false,true);
             var water=weather.fleetSea;
             if(!water||!water.HasProperty("_Inlet"))throw new System.Exception("Night coast sea required");
-            water.SetTexture("_Inlet",IslandDrive.Save(img,Dir+"Inlet bearings.asset"));EditorUtility.SetDirty(water);AssetDatabase.SaveAssetIfDirty(water);
+            water.SetTexture("_Inlet",Bearings());EditorUtility.SetDirty(water);AssetDatabase.SaveAssetIfDirty(water);
             var pin=new Mesh{name="Town lamplight"};
             pin.SetVertices(stars);pin.SetUVs(0,radii);pin.SetColors(glints);pin.SetTriangles(quads,0);
             var b=pin.bounds;b.Expand(6);pin.bounds=b;

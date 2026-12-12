@@ -232,22 +232,31 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 float2 basePos=station-float2(-39,-99);
                 float2 offshore=wp.xz-basePos;
                 // Only the island-facing slice receives light from the village.
-                // Reconstruct the source in world space, including the cabin's drift.
-                UNITY_BRANCH if(offshore.y< -31 && abs(offshore.x)<225 && offshore.y> -206){
+                // Adjacent bearings share an endpoint. Blend radiance rather than
+                // sampling a single changing source or sliding a lamp along the road.
+                UNITY_BRANCH if(offshore.y< -31 && abs(offshore.x)<225 && offshore.y> -219){
                     float2 centre=_WorldSpaceCameraPos.xz-basePos;
-                    float2 look=normalize(offshore-centre);
+                    float2 ray=offshore-centre;
+                    float2 look=ray*rsqrt(max(.0001,dot(ray,ray)));
                     float2 sight=centre+look*(182-dot(centre,look));
-                    float u=normalize(sight).x*.5+.5;
-                    float4 street=tex2Dlod(_Inlet,float4(u,.5,0,0));
-                    float2 bulb=street.xy+basePos;
+                    float bearing=sight.x*rsqrt(max(.0001,dot(sight,sight)));
+                    float u=bearing*.5+.5;
+                    float4 west=tex2Dlod(_Inlet,float4(u,.25,0,0));
+                    float4 east=tex2Dlod(_Inlet,float4(u,.75,0,0));
+                    float a=west.x*rsqrt(max(.0001,dot(west.xy,west.xy)));
+                    float b=east.x*rsqrt(max(.0001,dot(east.xy,east.xy)));
+                    float crossfade=smoothstep(a,max(a+.0002,b),bearing);
                     float breakup=lerp(smoothstep(.37,.80,hC+N.z*.69+.67*(surf.grain-.5)),.13+.54*wavelets,unresolved);
                     float pulse=pow(saturate(.65*breakup+.6*reach-.145),2);
-                    float ribbon=SeaLight(wp.xz+float2(.741,.31)*(reach-.5),bulb,.794,.082,.044,.088+.95*pulse);
-                    float2 shore=bulb-wp.xz;
-                    float along=length(shore);
-                    float fall=smoothstep(31,72,-offshore.y)*(1-smoothstep(74,131,along));
-                    half3 tint=lerp(half3(.208,.101,.031),half3(.085,.141,.182),street.z);
-                    col+=tint*street.w*fall*ribbon*(1-.51*_RainIntensity-.281*winterMist);
+                    float2 ripple=wp.xz+float2(.741,.31)*(reach-.5);
+                    float2 lampA=west.xy+basePos,lampB=east.xy+basePos;
+                    float beamA=SeaLight(ripple,lampA,.794,.082,.044,.088+.95*pulse);
+                    float beamB=SeaLight(ripple,lampB,.794,.082,.044,.088+.95*pulse);
+                    half3 amber=half3(.208,.101,.031),white=half3(.085,.141,.182);
+                    half3 leftLight=lerp(amber,white,west.z)*west.w*beamA*(1-smoothstep(74,131,length(lampA-wp.xz)));
+                    half3 rightLight=lerp(amber,white,east.z)*east.w*beamB*(1-smoothstep(74,131,length(lampB-wp.xz)));
+                    float taper=smoothstep(31,72,-offshore.y)*(1-smoothstep(202,219,-offshore.y))*(1-smoothstep(196,225,abs(offshore.x)));
+                    col+=lerp(leftLight,rightLight,crossfade)*taper*(1-.51*_RainIntensity-.281*winterMist);
                 }
                 UNITY_BRANCH if (abs(rel.x)<42 && rel.y<71 && rel.y> -98) {
                     float along=length(rel*float2(.078,.125));
