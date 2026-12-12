@@ -9,6 +9,18 @@ public class TideLocalViews : UdonSharpBehaviour
 {
     public GameObject loungeMirror;
     public GameObject reefMirror;
+    // A small marker remains on the stem. Only the local visitor near the
+    // underwater mirror opens the panel. This does not switch their mirror mode.
+    public GameObject reefControls;
+    private void RefreshReefPanel(Vector3 head)
+    {
+        if(reefControls==null)return;
+        Vector3 delta=head-reefControls.transform.position;
+        delta.y*=.53f;
+        float radius=reefControls.activeSelf ? 2.12f : 1.63f;
+        bool shown=head.y<-.28f && delta.sqrMagnitude<radius*radius && delta.z>-.12f;
+        if(reefControls.activeSelf!=shown)reefControls.SetActive(shown);
+    }
     public Transform reefLanding;
     public float recoveryRadius;
 
@@ -241,6 +253,7 @@ public class TideLocalViews : UdonSharpBehaviour
         VRCPlayerApi player = Networking.LocalPlayer;
         if (Utilities.IsValid(player))
         {
+            RefreshReefPanel(player.GetTrackingData(VRCPlayerApi.TrackingDataType.Head).position);
             Vector3 feet = player.GetPosition();
             float east = feet.x - DiveCenterX;
             float north = feet.z / DiveAspect;

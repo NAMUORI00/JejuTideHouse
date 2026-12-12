@@ -69,9 +69,12 @@ Shader "Tide House/Living Reef"
                     // Let the jelly bell remain translucent; the rim and canals catch the moon.
                     c*=gain*(.57+_Night*.20)*pulse;
                     c+=_Night*float3(.028,.098,.125)*rim*(.45+.55*pulse);
+                    float bell=smoothstep(.0,.31,i.uv.y);
+                    c+=_Night*lerp(half3(.052,.021,.094),half3(.028,.124,.131),bell)*(.4+.6*rim)*pulse;
                     alpha=saturate(.09+.41*rim+.32*i.color.a+.11*spokes);
                 }else{
                     c*=lerp(.40+.45*rim,.125+.90*i.color.a*pulse+.29*rim,_Night);
+                    c+=_Night*i.color.rgb*half3(.11,.08,.13)*(.56+.44*rim);
                     alpha=.90;
                 }
                 UNITY_BRANCH if(_CoastSun.w>.001) {

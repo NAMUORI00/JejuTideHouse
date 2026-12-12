@@ -1179,7 +1179,7 @@ namespace JejuCozyLoft
                 float submersion=Mathf.SmoothStep(0f,1f,Mathf.Clamp01((-headY-.03f)/.55f));
                 submergedListener=submersion;
                 RenderSettings.fog=submersion>.001f;
-                Color reefWater=Color.Lerp(Color.Lerp(new Color(.033f,.128f,.158f),new Color(.046f,.202f,.228f),coastSun.w),new Color(.0055f,.017f,.032f),nightW);
+                Color reefWater=Color.Lerp(Color.Lerp(new Color(.033f,.128f,.158f),new Color(.046f,.202f,.228f),coastSun.w),new Color(.0048f,.024f,.048f),nightW);
                 RenderSettings.fogColor=Color.Lerp(fogCol*viewingTint,reefWater,submersion);
                 RenderSettings.fogDensity=Mathf.Lerp(RenderSettings.fogDensity,.026f,submersion);
             }

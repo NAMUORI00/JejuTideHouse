@@ -5,6 +5,7 @@ Shader "Tide House/Subsea"
         [HideInInspector] _ReefCurrent ("Water movement", Range(0,1)) = 0
         [HideInInspector] _DiverHead("Local diver",Vector)=(0,0,0,0)
         _Seabed("Tidal bank",Float)=0
+        [NoScaleOffset] _Wash("Refracted light",2D)="black"{}
         _Gravel("Tidal gravel",2D)="white"{}
         _GravelBump("Tidal gravel relief",2D)="bump"{}
         _Lava("Weathered rock",2D)="white"{}
@@ -19,6 +20,7 @@ Shader "Tide House/Subsea"
         Pass {
         Tags {"LightMode"="ForwardBase"}
         CGPROGRAM
+        #pragma target 3.0
         #pragma vertex vert
         #pragma fragment frag
         #pragma multi_compile_instancing
@@ -104,7 +106,7 @@ Shader "Tide House/Subsea"
             if(_Backdrop>.5){
                 clip(-i.eye.y-.04);
                 UNITY_BRANCH if(_CoastSun.w>.001) haze+=WaterColumnLight(i.eye,i.w);
-                return half4(haze,1);
+                return half4(haze+_Night*MoonPath(i.eye,i.w,1-.72*_ReefCurrent),1);
             }
             float2 p=i.w.xz;float t=_Time.y;p+=float2(sin(p.y*.91+t*.09),sin(p.x*1.7-t*.12))*.16;
             float s=sin(p.x*6.4+sin(p.y*3.65+t*.71)+sin(p.y*2.0-p.x*.65+t*.52))*.46
@@ -169,8 +171,8 @@ Shader "Tide House/Subsea"
                 col=lerp(half3(.050,.15,.115),_Tint.rgb*half3(1.15,.96,.69),i.body.y)*(.80+.20*lum);
                 col+=half3(.043,.064,.031)*rib*smoothstep(.0,.22,i.body.y);
             }
-            col*=lerp(float3(1,1,1),_Fish>.5?float3(.12,.17,.23):float3(.044,.064,.091),_Night);
-            col+=_Night*_Tint.rgb*half3(.018,.032,.043)*(1-saturate(_Fish));
+            col*=lerp(float3(1,1,1),_Fish>.5?float3(.165,.26,.39):float3(.042,.081,.145),_Night);
+            col+=_Night*_Tint.rgb*half3(.008,.021,.039)*(1-saturate(_Fish));
             if(i.species>1.5){
                 float3 N=normalize(i.n+1e-6);
                 float edge=1-saturate(abs(dot(N,normalize(i.eye-i.w))));
@@ -188,13 +190,19 @@ Shader "Tide House/Subsea"
                 col+=leaf*i.color.rgb*.15*edge*smoothstep(.25,1,i.body.y);
                 float polyp=step(3.5,i.species)*(1-step(5.5,i.species));
                 float tissue=(polyp+.62*step(6.5,i.species))*smoothstep(.70,1,i.body.y);
-                float3 nocturnal=i.color.rgb*float3(.084,.124,.173)*(.7+.3*directional);
+                float3 nocturnal=i.color.rgb*float3(.107,.191,.261)*(.53+.43*directional);
                 nocturnal+=tissue*(.16+.24*edge)*lerp(float3(.41,.34,.24),float3(.28,.49,.40),step(4.5,i.species)*(1-step(6.5,i.species)));
                 // Sparse polyp tips stay legible after dusk across the middle reef.
                 float polypBand=cos(i.body.x*38+sin(i.w.y*3));
                 float pin=smoothstep(.63,.90,polypBand)/(1+1.8*fwidth(polypBand));
                 float glint=tissue*pin*smoothstep(.80,.97,i.body.y);
                 nocturnal+=glint*float3(.11,.25,.22);
+                // Distinguish amber blades, cool eelgrass and living coral margins in moonlight.
+                float lip=smoothstep(.63,.99,i.body.y);
+                float3 leafSkin=col*(.12+.23*edge)*smoothstep(.06,.81,i.body.y);
+                nocturnal=lerp(nocturnal,.65*nocturnal+leafSkin,leaf);
+                nocturnal+=float3(.004,.029,.034)*leaf*(.25+.75*edge)*(.32+.68*lip);
+                nocturnal+=float3(.074,.021,.048)*step(6.5,i.species)*(.3+.7*lip);
                 col=lerp(col,nocturnal,_Night);
             }
             UNITY_BRANCH if(_CoastSun.w>.001) {
@@ -210,7 +218,33 @@ Shader "Tide House/Subsea"
                 col+=_CoastSun.w*(light*lerp(.16,.072,_Seabed)+col*half3(.05,.075,.075)*beam)*lerp(1,.67,step(1.5,i.species));
                 haze+=WaterColumnLight(i.eye,i.w);
             }
-            return half4(lerp(haze,TideReefColor(col,_Night),ReefTransmission(length(i.w-i.eye))),1);}
+            float trans=ReefTransmission(length(i.w-i.eye));
+            half3 path=0;
+            UNITY_BRANCH if(_Night>.001){
+                float3 moon=UnderwaterSun();
+                float2 drift=MarineDrift();
+                float2 plane=i.w.xz-i.w.y*moon.xz/moon.y;
+                float pool=ShaftField(plane,drift);
+                float clarity=1-.72*saturate(_ReefCurrent);
+                float intensity=saturate(.25+.75*dot(i.n,moon));
+                float dusk=clarity*(.35+.65*pool)*intensity;
+                float lace=MoonLace(plane,drift);
+                float3 wash=half3(.017,.063,.101)*(.06+1.013*lace);
+                float sandBoost=lerp(.62,1,_Seabed);
+                // Teal transmitted light with pockets of reflected violet under ledges.
+                float pigment=.5+.5*cos(.67*i.w.x+.72*i.w.z+drift.y);
+                float3 fill=lerp(half3(.001,.005,.009),half3(.007,.002,.012),pigment);
+                col+=_Night*(sandBoost*wash*dusk+col*half3(.28,.37,.49)*dusk+fill);
+                // Fluorescent sun coral along the shelf catches both the moon and nearby plankton.
+                if(i.species>6.5 && i.species<7.5){
+                    float edge=1-saturate(abs(dot(i.n,normalize(i.eye-i.w))));
+                    float ruffle=.5+.5*cos(i.body.x*56+i.body.y*1.17);
+                    float lip=smoothstep(.44,.97,i.body.y);
+                    col+=_Night*half3(.088,.047,.065)*(.24+.76*ruffle)*lip*(.37+.63*edge);
+                }
+                path=MoonPath(i.eye,i.w,clarity)*_Night;
+            }
+            return half4(lerp(haze,TideReefColor(col,_Night),trans)+path,1);}
         ENDCG}
     }
 }

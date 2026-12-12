@@ -5,6 +5,7 @@ Shader "Tide House/Submerged surface"
         _Night ("Night", Range(0,1)) = 0
         [HideInInspector] _CoastSun ("Sun direction and daylight",Vector) = (0,1,0,0)
         [HideInInspector] _CoastClockOffset ("Instance clock", Float) = 0
+        [NoScaleOffset] _Wash("Refracted light",2D)="black"{}
         _Wetness ("Squall", Range(0,1)) = 0
         [HideInInspector] _SurfaceSnow ("Falling snow", Float) = 0
         _SkyTint ("Sea light", Color) = (.42,.72,.74,1)
@@ -19,6 +20,7 @@ Shader "Tide House/Submerged surface"
         Pass
         {
             CGPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
@@ -153,7 +155,27 @@ Shader "Tide House/Submerged surface"
                 UNITY_BRANCH if (_Night>.001) {
                     float a=frac((_Time.y+_CoastClockOffset)/64.0)*6.2831853;
                     float clearing=smoothstep(-.36,.72,sin(.15*p.x+.083*p.y+.37*sin(a))+.42*cos(.19*p.y-a));
-                    night += polarLight(p,up)*(.085+.26*clearing);
+                    // See the sky through the refracted cone; outside it the water reflects the reef.
+                    float2 drift=MarineDrift();
+                    float2 small=p*float2(5.1,4.8);
+                    float2 swell=float2(sin(p.x*1.56+p.y*.77+2*drift.x),cos(p.y*1.72-p.x*.57+2*drift.y));
+                    swell+=.42*sin(small.yx+drift*2.8+.63*swell);
+                    float2 wavelet=sin(p*float2(14,9.4)+small.yx-swell+drift.yx*2.4);
+                    swell+=.18*wavelet*(1-saturate(fwidth(p)*4));
+                    float3 viewDir=ray/max(.001,distanceToSurface);
+                    float3 n=normalize(float3(.098*swell.x,1,.115*swell.y));
+                    float cosI=saturate(dot(viewDir,n));
+                    float cone=smoothstep(.57,.74,cosI);
+                    float reflection=1-smoothstep(.018,.078,abs(cosI-.66));
+                    float clarity=saturate(1-.66*_RainIntensity-.25*_CrownGust.x);
+                    night+=half3(.004,.022,.028)*cone*(.5+.50*clearing)*clarity;
+                    night+=half3(.027,.065,.069)*reflection*clarity*(.34+.66*clearing);
+                    float refracted=MoonLace(p*1.22+.23*swell,drift);
+                    night+=half3(.018,.069,.098)*refracted*clarity*(.12+.39*cone+.25*reflection);
+                    night+=polarLight(p+.16*swell,up)*(.077+.21*clearing)*(.59+.41*cone);
+                    float3 alignment=normalize(viewDir+float3(.121*swell.x,0,.125*swell.y));
+                    float spot=saturate(dot(alignment,UnderwaterSun()));
+                    night+=half3(.115,.224,.269)*(.40*pow(spot,26)+.66*pow(spot,175))*clarity;
                     float3 moonRay=normalize(_CoastSun.xyz+float3(.045*ripple,0,.022*sin(p.x*.91+a)));
                     float glint=pow(saturate(dot(ray/max(.001,distanceToSurface),moonRay)),94);
                     night+=half3(.09,.145,.19)*glint*(.34+.66*smoothstep(-.36,.44,ripple))*(1-.77*_RainIntensity);
@@ -164,6 +186,7 @@ Shader "Tide House/Submerged surface"
                 float visibility=ReefTransmission(distanceToSurface)*lerp(1,.50+.50*smoothstep(.04,.34,up),_CoastSun.w);
                 half3 water=lerp(haze,TideReefColor(surface,_Night),visibility);
                 UNITY_BRANCH if(_CoastSun.w>.001) water+=WaterColumnLight(_WorldSpaceCameraPos,i.p);
+                water+=_Night*MoonPath(_WorldSpaceCameraPos,i.p,1-.68*saturate(_RainIntensity));
                 return fixed4(water,1);
             }
             ENDCG

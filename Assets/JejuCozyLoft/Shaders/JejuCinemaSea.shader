@@ -4,6 +4,7 @@ Shader "JejuCozyLoft/JejuCinemaSea"
     {
         [NoScaleOffset] _Inlet ("Coastal bearings",2D)="black"{}
         _FleetGlow ("Fishing grounds",Float)=0
+        [NoScaleOffset] _SlopeField ("Windward wave spectrum",2D)="gray"{}
         _DeepColor ("Deep Sea Color", Color) = (0.04, 0.12, 0.22, 1)
         _ShallowColor ("Shallow Horizon Color", Color) = (0.14, 0.34, 0.46, 1)
         _SkyTint ("Sky Reflection Tint", Color) = (0.76, 0.56, 0.42, 1)
@@ -78,6 +79,7 @@ Shader "JejuCozyLoft/JejuCinemaSea"
             }
 
             #include "JejuSeaDetail.cginc"
+            #include "SeaLens.cginc"
 
             v2f vert(appdata v)
             {
@@ -103,7 +105,8 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 float unresolved = smoothstep(.17,1.65,rippleFootprint);
                 float wind = saturate(_CrownGust.x);
                 SeaSurface surf = SeaDetail(wp.xz,t,rippleFootprint,wind);
-                float3 N = surf.normal;
+                WaterLens pond=ReadSeaLens(wp.xz,surf.normal.xz,t,wind);
+                float3 N=normalize(surf.normal+float3(pond.slope.x,0,pond.slope.y));
                 float hC = surf.height;
                 float glimmer = smoothstep(.37,.72,surf.grain + N.z*.72);
                 float chopLight = lerp(.16+.84*glimmer,.50,unresolved);
@@ -277,6 +280,7 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 float shelfLight = (1.0-smoothstep(16.0,140.0,hullDist))*_CoastSun.w;
                 half3 waterBalance = lerp(half3(.79,.94,1.12), half3(.85,1.035,1.045), shelfLight);
                 col *= lerp(half3(1,1,1),waterBalance,dayFactor);
+                col=BrokenLight(col,pond,N,V,_CoastSun.w,saturate(_RainIntensity+.69*_SnowAmount),1-smoothstep(3.1,29,hullDist),_CoastSun.xz,wind);
                 col = lerp(TidePhotoColor(col, 1.0h-saturate(dayFactor)), _SkyTint.rgb, saltHaze);
                 fixed4 outCol = fixed4(col, 1.0);
                 UNITY_APPLY_FOG(i.fogCoord, outCol);

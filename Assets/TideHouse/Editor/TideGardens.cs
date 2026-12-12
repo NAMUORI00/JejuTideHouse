@@ -97,9 +97,13 @@ public static partial class TideHouse
         {
             var side = Vector3.Cross(Vector3.up,dir);
             float bend = Range(-.34f,.34f), phase = Range(0,6.28f);
-            float rise=Range(.30f,.63f),drop=Range(.23f,.43f);
-            Vector3 Spine(float u) => root + length*(dir*(.22f*u+.76f*u*u) +
-                side*(bend*u*u) + Vector3.up*(rise*u+.25f*Mathf.Sin(Mathf.PI*u)-drop*u*u));
+            float rise=Range(.58f,1.04f),drop=Range(.084f,.34f);
+            // A current pulls the ribbons in one direction. Some grow nearly upright.
+            float lean=.11f+.57f*Mathf.Abs(Mathf.Sin(foot.x*.61f+foot.z*.39f+phase*.31f));
+            float widthScale=.6f+.44f*Mathf.Cos(phase)*Mathf.Cos(phase);
+            Vector3 Spine(float u) => root+length*(dir*(.079f*u+lean*u*u)+
+                side*(bend*u*u+.084f*u*Mathf.Sin(phase+u*6.7f))+
+                Vector3.up*(rise*u+.047f*Mathf.Sin(8.51f*u)*u-drop*u*u*u));
             void Lamina(Vector3 a,Vector3 b,Vector3 c,Vector3 across,float width,int rows)
             {
 
@@ -111,7 +115,11 @@ public static partial class TideHouse
                     float breadth=width*(.035f+Mathf.Pow(Mathf.Max(0,Mathf.Sin(Mathf.PI*v)),.63f));
                     for(int k=-1;k<=1;k++)
                     {
-                        var pos=mid+across*(k*breadth);
+                        var tangent=((b-a)*inv+(c-b)*v).normalized;
+                        var transverse=Vector3.Cross(tangent,across);
+                        float roll=.56f*Mathf.Sin(phase+4.6f*v);
+                        var wave=across*Mathf.Cos(roll)+transverse*Mathf.Sin(roll);
+                        var pos=mid+wave*(k*breadth*(.91f+.09f*Mathf.Cos(v*15+phase+k)));
                         pos.y+=breadth*(k==0?.23f:.18f*Mathf.Sin(phase+v*13+k));
                         Vertex(pos,Color.Lerp(dark,edge,.19f+.59f*v+.12f*Mathf.Abs(k)),k,v,Mathf.Max(0,pos.y-foot.y));
                     }
@@ -120,16 +128,16 @@ public static partial class TideHouse
                     Quad(q-3,q-2,q,q+1);Quad(q-2,q-1,q+1,q+2);
                 }
             }
-            Lamina(root,2*Spine(.5f)-.5f*(root+Spine(1)),Spine(1),side,.105f*length,8);
+            Lamina(root,2*Spine(.5f)-.5f*(root+Spine(1)),Spine(1),side,.067f*widthScale*length,10);
             for(int j=0;j<4;j++)
             for(int k=-1;k<=1;k+=2)
             {
                 float u=.18f+j*.171f+Range(-.024f,.024f);
                 var start=Spine(u);
-                float reach=length*(.21f+.12f*Mathf.Sin(Mathf.PI*u))*Range(.82f,1.13f);
-                var tip=start+side*(reach*k)+dir*(.58f*reach)+Vector3.up*(reach*(-.19f-.41f*u));
+                float reach=length*(.105f+.122f*Mathf.Sin(Mathf.PI*u))*Range(.82f,1.13f);
+                var tip=start+side*(.72f*reach*k)+dir*(.78f*reach)+Vector3.up*(reach*(.84f-.65f*u));
                 var mid=Vector3.Lerp(start,tip,.51f)+Vector3.up*(.33f*reach);
-                Lamina(start,mid,tip,(dir-side*(k*.28f)).normalized,.27f*reach,3);
+                Lamina(start,mid,tip,(dir-side*(k*.28f)).normalized,.155f*reach*widthScale,4);
             }
         }
 
@@ -155,8 +163,10 @@ public static partial class TideHouse
 
         void BladeKelp(float size)
         {
-            var baseColor=new Color(.065f,.083f,.031f);
-            var tip=Color.Lerp(new Color(.16f,.21f,.064f),new Color(.33f,.235f,.076f),Range(0,1));
+            // Keep the longest tips below the lower trough of a surface wave.
+            size=Mathf.Min(size,Mathf.Max(.035f,(-.38f-foot.y)*.646f));
+            var baseColor=new Color(.053f,.094f,.047f);
+            var tip=Color.Lerp(new Color(.103f,.37f,.227f),new Color(.37f,.244f,.054f),Range(0,1));
             float yaw=Range(0,6.28f);
             var axis=Rad(yaw);
             var fork=foot+Vector3.up*.34f*size+axis*.17f*size;
@@ -329,7 +339,8 @@ public static partial class TideHouse
         material.SetTexture("_KelpBlade",Load<Texture2D>(Root+"Materials/Jeju kelp blade.png"));
         UnityEditor.EditorUtility.SetDirty(material);
         Physics.SyncTransforms();
-        var root=Group("06 | Tidal gardens");
+        var current=GameObject.Find("06 | Tidal gardens");
+        var root=Group(current?"Garden mesh refresh":"06 | Tidal gardens");
         var shore=new TidalGarden(ground,410);
         shore.Thicket(10.8f,.30f,3.15f,.84f,35,38,.66f,false);
         shore.Thicket(9.25f,-6.65f,2.4f,.83f,-64,34,.63f,false);
@@ -364,7 +375,15 @@ public static partial class TideHouse
         lee.Thicket(1.3f,-10.5f,3.6f,1.1f,49,31,.86f,false);
         lee.Colony(-1.41f,-6.04f,1.6f,7,.65f,5);
         lee.Save(root,"Western ledge",material);
-        ReefFish(root);
+        if(current){
+            // The unmodified fish, component references and culling groups stay in place.
+            foreach(Transform item in root){
+                var old=current.transform.Find(item.name);
+                if(!old || old.GetComponent<MeshFilter>().sharedMesh!=item.GetComponent<MeshFilter>().sharedMesh)
+                    throw new System.Exception("Unexpected habitat: "+item.name);
+            }
+            UnityEngine.Object.DestroyImmediate(root.gameObject);
+        }else ReefFish(root);
     }
 
     static void ReefFish(Transform root)
