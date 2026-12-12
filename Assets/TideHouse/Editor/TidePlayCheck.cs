@@ -69,6 +69,59 @@ public static class TidePlayCheck
         }finally{canvas.worldCamera=previous;Object.DestroyImmediate(eye.gameObject);}
     }
 
+
+    static void CheckLights(Canvas canvas,float offset){
+        Canvas.ForceUpdateCanvases();
+        var panel=(RectTransform)canvas.transform;
+        var raycaster=panel.GetComponent<GraphicRaycaster>();
+        Demand(panel.GetComponent<VRC.SDK3.Components.VRCUiShape>() && raycaster,"VR/desktop pointer components");
+        var eye=new GameObject("Panel pointer check").AddComponent<Camera>();
+        eye.enabled=false;
+        eye.transform.SetPositionAndRotation(panel.position-panel.forward*.82f+Vector3.up*offset,panel.rotation);
+        var previous=canvas.worldCamera;
+        canvas.worldCamera=eye;
+        try{
+            foreach(var target in panel.GetComponentsInChildren<Selectable>()){
+                var rt=(RectTransform)target.transform;
+                var point=rt.TransformPoint(rt.rect.center);
+                var ray=point-eye.transform.position; eye.nearClipPlane=.02f; eye.fieldOfView=136f; eye.ResetProjectionMatrix();
+                Demand(Physics.Raycast(eye.transform.position,ray.normalized,out var hit,ray.magnitude+.035f,~0,QueryTriggerInteraction.Collide) && hit.transform==panel,"Light control obscured "+panel.name+" "+target.name+" eyeOffset="+offset+" hit="+(hit.transform?hit.transform.name:"NONE"));
+                var hits=new List<RaycastResult>();
+                Canvas.ForceUpdateCanvases();
+                raycaster.Raycast(new PointerEventData(EventSystem.current){position=eye.WorldToScreenPoint(point)},hits);
+                Demand(hits.Count>0 && hits[0].gameObject.GetComponentInParent<Selectable>()==target,"Graphic hit target "+target.name+" skin "+offset+" at "+canvas.name+" ray "+ray+" candidates "+hits.Count+" first "+(hits.Any()?hits[0].gameObject.name:"--")+" rule "+target.targetGraphic.raycastTarget+" depth "+target.targetGraphic.depth+" culled="+target.targetGraphic.canvasRenderer.cull+" screen "+eye.WorldToScreenPoint(point)+" rect "+eye.pixelRect+" main "+Screen.width+"x"+Screen.height+" registered "+GraphicRegistry.GetGraphicsForCanvas(canvas).Count+" controller "+raycaster.GetType().Name+" mat="+eye.worldToCameraMatrix.MultiplyPoint(point)+" screenLocal="+(RectTransformUtility.ScreenPointToLocalPointInRectangle(rt,eye.WorldToScreenPoint(point),eye,out var loc)?loc.ToString():"none")+" bounds="+rt.rect+" corner="+eye.WorldToScreenPoint(rt.TransformPoint(rt.rect.max))+" isCam="+(eye==raycaster.eventCamera)+" block="+raycaster.blockingObjects+" rectContains="+RectTransformUtility.RectangleContainsScreenPoint(rt,eye.WorldToScreenPoint(point),eye)+" raycast="+target.targetGraphic.Raycast(eye.WorldToScreenPoint(point),eye)+" local="+rt.InverseTransformPoint(eye.ScreenToWorldPoint(eye.WorldToScreenPoint(point)))+" z-depth="+Vector3.Dot(target.transform.position-eye.transform.position-eye.transform.forward*eye.nearClipPlane,target.transform.forward)+" evt="+(raycaster.eventCamera?raycaster.eventCamera.name:"---"));
+            }
+        }finally{canvas.worldCamera=previous;Object.DestroyImmediate(eye.gameObject);}
+    }
+
+
+    static void CabinLamps(bool restore){
+        var controls=GameObject.Find("Tide light panels").GetComponentsInChildren<Canvas>().OrderBy(a=>a.transform.position.y).ToArray();
+        Demand(controls.Length==2,"Two switch plates");
+        var views=Object.FindObjectOfType<TideLocalViews>();
+        var udon=UdonSharpEditorUtility.GetBackingUdonBehaviour(views);
+        var lamps=views.cabinLamps;
+        var labels=views.cabinState;
+        Demand(lamps.Length==8 && labels.Length==16 && views.cabinDiffusers.Length==8,"Switch addresses");
+        if(!restore){
+            Physics.SyncTransforms();
+            foreach(var board in controls)
+            foreach(var h in new[]{.54f,1.6f,2.32f}){
+                float floor=board.transform.position.y>3?3.55f:.71f;
+                CheckLights(board,floor+h-board.transform.position.y);
+            }
+        }
+        var switches=controls[restore?1:0].GetComponentsInChildren<Button>();
+        for(int i=0;i<8;i++){
+             Demand(lamps[i].gameObject.activeSelf!=restore,"Lamp state lost across weather "+i);
+             switches[i].onClick.Invoke();
+             Demand(lamps[i].gameObject.activeSelf==restore,"Lamp activation "+i);
+             Demand(labels[i].text==(restore?"켬":"끔")&&labels[i].text==labels[8+i].text,"Incorrect labels "+i);
+             Demand((views.cabinDiffusers[i].GetColor("_EmissionColor").r>.1f)==restore,"Emission "+i);
+             for(int j=0;j<8;j++)Demand(lamps[j].gameObject.activeSelf==(j<=i?restore:!restore),"Wrong circuit "+i+"/"+j);
+        }
+        Debug.Log("CABIN_LIGHTS_OK "+(restore?"8 restored from loft, local state survived rain":"8 off from galley, 60 UI and physics rays at three body heights"));
+    }
     static void SelectMode(JejuMirrorController menu,string action)
     {
         var button=menu.opacitySlider.transform.parent.Find("Btn_"+action).GetComponent<Button>();
@@ -95,6 +148,7 @@ public static class TidePlayCheck
             var wx=Object.FindObjectOfType<JejuTimeWeatherController>();var behaviour=UdonSharpEditorUtility.GetBackingUdonBehaviour(wx);
             var motion=Object.FindObjectOfType<TideMotion>();var sea=motion.seascape;
             if(step==1){
+                CabinLamps(false);
                 var player=Networking.LocalPlayer.GetPosition();Demand(Mathf.Abs(player.x)<3.32f && Mathf.Abs(player.z)<2.30f && player.y>.59f && player.y<1.1f,"Spawn "+player);
                 Demand((bool)behaviour.GetProgramVariable("globalTimeMode") && (bool)behaviour.GetProgramVariable("fixedNight") && (int)behaviour.GetProgramVariable("weatherOverride")==0,"Night and automatic weather at spawn");
                 Demand(Object.FindObjectsOfType<TideDial>(true).Length==0 && Object.FindObjectsOfType<VRC.SDK3.Components.VRCStation>(true).Length==0,"Unwanted weather or sit interactions");
@@ -110,11 +164,26 @@ public static class TidePlayCheck
                 if(EditorApplication.timeSinceStartup-started<9)return;
                 Demand((int)behaviour.GetProgramVariable("weatherOverride")==2 && wx.skyboxMaterial.GetFloat("_NightWeight")>.99f && wx.fleetSea.GetVector("_CoastSun").w<.001f,"Weather override and fixed night");
                 Demand(Vector3.Distance(startSea,sea.localPosition)>.03f,"Sea motion");
-                Demand(wx.rainParticles.particleCount>0 && wx.rainAudio.volume>.01f && wx.oceanWavesAudio.volume>.1f && wx.oceanWavesAudio.isPlaying,"Weather or audio");
+
+                float drops=(float)behaviour.GetProgramVariable("_smoothRain");
+                float cover=(float)behaviour.GetProgramVariable("cabinCover");
+                float water=(float)behaviour.GetProgramVariable("_surfaceWetness");
+                float snow=(float)behaviour.GetProgramVariable("_smoothSnow");
+                float scale=(float)behaviour.GetProgramVariable("_rainVolumeScale");
+                float seaScale=(float)behaviour.GetProgramVariable("_natureVolumeScale");
+                float level=wx.rainAudio.volume, surf=wx.oceanWavesAudio.volume;
+                string sample=$" drops={drops} wetness={water} snow={snow} cover={cover} scale={scale}/{seaScale} rain={level} surf={surf} particles={wx.rainParticles.particleCount}";
+                if(testedFrames==0)Debug.Log("CABIN_MIX"+sample);
+                float runoff=water*Mathf.Clamp01(1f-snow*1.15f)*.20f;
+                float gain=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.015f,.92f,drops+runoff));
+                float reference=.126f*.716f*gain*scale*(1f-.66f*cover);
+                Demand(drops>.04f && cover>.9f && wx.rainParticles.particleCount>0 && wx.rainAudio.isPlaying && wx.oceanWavesAudio.isPlaying,"Missing rain or surf"+sample);
+                Demand(level>.00005f && level<.034f && Mathf.Abs(level-reference)<.0001f && surf>.024f && surf<.09f,"Cabin attenuation"+sample+" expected="+reference);
                 int dry=IndoorParticles(wx.rainParticles), count=wx.rainParticles.particleCount;
                 maxDry=Mathf.Max(dry,maxDry);if(++testedFrames<24)return;
                 Demand(maxDry==0,"Rain was found in the cabin "+maxDry);
                 Debug.Log("TIDE_CLIENTSIM_OK cabin spawn, fixed night and automatic weather, relative swell, sea and rain audio, rain particles="+count+", indoor rain="+maxDry+" across both storeys over "+testedFrames+" frames.");
+                CabinLamps(true);
                 var hatch=Object.FindObjectsOfType<TideSlider>().First(q=>q.name=="Door latch");
                 var slider=UdonSharpEditorUtility.GetBackingUdonBehaviour(hatch);bool was=(bool)slider.GetProgramVariable("opened");slider.Interact();Demand(was!=(bool)slider.GetProgramVariable("opened"),"Slider interaction");
                 var ladder=Object.FindObjectsOfType<TideDive>().Single(x=>x.name=="바닷속으로");

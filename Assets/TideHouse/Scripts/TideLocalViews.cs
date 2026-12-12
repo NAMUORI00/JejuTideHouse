@@ -36,9 +36,59 @@ public class TideLocalViews : UdonSharpBehaviour
         if(cabinLamps != null)
             for(int n=0; n<cabinLamps.Length; n++)
                 if(cabinLamps[n] != null) ShowLamp(n, cabinLamps[n].gameObject.activeSelf);
+        ApplyAudio();
         _CheckPosition();
     }
 
+    public AudioSource cabinMusic, switchClick;
+    public AudioSource[] worldEffects;
+    public Text[] soundReadouts;
+    public Yamadev.YamaStream.Controller videoPlayer;
+    public JejuCozyLoft.JejuTimeWeatherController environment;
+    private bool musicOn=true,effectsOn=true,cinema;
+    private float lastMix,nextMix,level;
+    public void ToggleCabinMusic()
+    {
+        musicOn=!musicOn;
+        ApplyAudio();
+    }
+    public void ToggleCabinEffects()
+    {
+        effectsOn=!effectsOn;
+        ApplyAudio();
+    }
+    private void ApplyAudio()
+    {
+        if(worldEffects!=null)
+            for(int i=0;i<worldEffects.Length;i++)if(worldEffects[i]!=null)worldEffects[i].mute=!effectsOn;
+        if(cabinMusic!=null){
+            cabinMusic.mute=!musicOn || cinema;
+            if(cabinMusic.mute){level=0;cabinMusic.volume=0;}
+        }
+        if(soundReadouts==null) return;
+        for(int i=0;i<soundReadouts.Length;i++){
+            var readout=soundReadouts[i];if(readout==null)continue;
+            bool isMusic=i%2==0;
+            bool lit=(isMusic ? musicOn && !cinema : effectsOn);
+            readout.text=(isMusic ? "음악 " : "효과음 ")+(isMusic && cinema && musicOn ? "대기" : lit ? "켬" : "끔");
+            readout.color=lit ? new Color(1,.806f,.45f) : new Color(.73f,.81f,.84f);
+        }
+    }
+    private void Update()
+    {
+        float now=Time.unscaledTime;
+        if(cabinMusic==null || now<nextMix)return;
+        float dt=Mathf.Clamp(now-lastMix,.004f,.175f);
+        nextMix=now+.039f;lastMix=now;
+        bool ready=videoPlayer!=null && videoPlayer.VideoPlayerHandle!=null;
+        bool silent=ready && (videoPlayer.IsLoading || (videoPlayer.IsPlaying && !videoPlayer.Paused && !videoPlayer.Stopped));
+        if(cinema!=silent){cinema=silent;ApplyAudio();}
+        float target=cabinMusic.mute?0f:.059f;
+        if(environment!=null)target*=environment.musicSpace;
+        level=Mathf.Lerp(level,target,1f-Mathf.Exp(-dt*(target>level?1.09f:2.65f)));
+        if(Mathf.Abs(level-target)<.0003f)level=target;
+        cabinMusic.volume=level;
+    }
     public void ToggleTeaLight()     { SwitchLamp(0); }
     public void ToggleShelfLight()   { SwitchLamp(1); }
     public void TogglePortLight()    { SwitchLamp(2); }
@@ -55,6 +105,7 @@ public class TideLocalViews : UdonSharpBehaviour
         // independent control of the lamp object so weather cannot reset it.
         GameObject lamp = cabinLamps[index].gameObject;
         bool on = !lamp.activeSelf;
+        if(switchClick!=null && !switchClick.mute)switchClick.Play();
         lamp.SetActive(on);
         ShowLamp(index,on);
     }

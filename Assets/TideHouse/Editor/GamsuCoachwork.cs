@@ -302,21 +302,19 @@ public static class GamsuCoachwork
                 Box(0,h,face*1.838f,.467f,.11f,.012f,Plate);
                 Box(face*.212f,h,face*1.848f,.041f,.109f,.009f,Glass);
                 if(lite)continue;
-                // A fictional, non-registration plate with a two-character island tag.
+                // A pair of numerals and a single syllable. There is no region badge.
                 void Stroke(float x,float y,float u,float v){
                     Vector2 vec=new Vector2(u-x,v-y);
                     Cube(V(-(x+u)*.5f*face,h+(y+v)*.5f,face*1.848f),V(vec.magnitude*.52f,.0039f,.002f),Ink,Quaternion.Euler(0,0,Atan2(v-y,-(u-x)*face)*Rad2Deg));
                 }
-                Stroke(-.179f,.028f,-.143f,.028f);Stroke(-.159f,.025f,-.179f,-.022f);
-                Stroke(-.166f,.006f,-.145f,-.021f);Stroke(-.145f,.006f,-.134f,.006f);
-                Stroke(-.134f,.036f,-.134f,-.033f);Stroke(-.119f,.036f,-.119f,-.034f);
-                Stroke(-.091f,.031f,-.045f,.031f);Stroke(-.069f,.032f,-.093f,.003f);
-                Stroke(-.074f,.024f,-.045f,.003f);Stroke(-.099f,-.006f,-.039f,-.006f);
-                Stroke(-.069f,-.009f,-.069f,-.036f);
-                int[] digits=estate?new[]{3,8,0,6}:new[]{1,0,7,5};
+                Stroke(-.069f,.030f,-.069f,-.022f);
+                Stroke(-.069f,-.022f,-.038f,-.022f);
+                Stroke(-.027f,.036f,-.027f,-.034f);
+                Stroke(-.027f,.004f,-.013f,.004f);
+                int[] digits=estate?new[]{6,2,3,8,0,6}:new[]{4,8,1,0,7,5};
                 int[] bits={63,6,91,79,102,109,125,7,127,111};
-                for(int i=0;i<4;i++){
-                    float x=.011f+.055f*i;
+                for(int i=0;i<6;i++){
+                    float x=i<2?-.163f+.049f*i:.023f+.0535f*(i-2);
                     int b=bits[digits[i]];
                     void Mark(int code,float x1,float y1,float x2,float y2){
                         if((b&code)!=0)Stroke(x+x1*.016f,y1*.034f,x+x2*.016f,y2*.034f);

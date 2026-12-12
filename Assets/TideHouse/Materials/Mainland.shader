@@ -2,6 +2,12 @@ Shader "Tide House/Mainland"
 {
     Properties
     {
+        [NoScaleOffset] _Survey("Mountain relief",2D)="gray"{}
+        [HideInInspector] _LandChart("Survey projection",Vector)=(0,0,0,0)
+        [HideInInspector] _RidgeClimate("Time and sky",Vector)=(0,0,0,1)
+        [HideInInspector] _AlpineLight("Raking light",Vector)=(.6,.7,-.4,0)
+        [HideInInspector] _RidgeWater("Moisture",Vector)=(0,0,0,0)
+        [HideInInspector] _CrownCycle("Seasons",Vector)=(0,1,0,0)
         _VillageLight("Inlet light",2D)="black"{}
         _Forest ("Jeju woodland", 2D) = "gray" {}
         _Seasons ("Spring summer autumn winter",Vector)=(0,1,0,0)
@@ -26,6 +32,7 @@ Shader "Tide House/Mainland"
             #include "UnityCG.cginc"
             #include "TidePhotoColor.cginc"
             #include "Lighting.cginc"
+            #include "Summit.cginc"
             sampler2D _VillageLight;
     half4 _SkyTint,_Seasons;
             sampler2D _Forest;
@@ -108,6 +115,13 @@ Shader "Tide House/Mainland"
                 // Expose the shaded coastal ridge gently after dark, before the weather haze.
                 half3 color=lerp(TidePhotoColor(lit*(1.035h+.05h*dusk),dusk),aerial,mist);
                 UNITY_APPLY_FOG(i.fogCoord,color);
+                UNITY_BRANCH if(_AlpineLight.w>.5 && i.inland>93){
+                    float2 chart=i.land.xz*_LandChart.xy+_LandChart.zw;
+                    float zone=smoothstep(93,178,i.inland)*smoothstep(.0,.083,min(chart.x,1-chart.x));
+                    float2 slope=float2(i.land.x*.74+i.land.z*.63,.84*i.land.z-i.land.y*1.67);
+                    float3 canopy=tex2D(_Forest,slope*.0112).rgb;
+                    color=lerp(color,SummitColor(i.land,canopy,smoothstep(87,250,i.inland)),zone);
+                }
                 return half4(color,1);
             }
             ENDCG

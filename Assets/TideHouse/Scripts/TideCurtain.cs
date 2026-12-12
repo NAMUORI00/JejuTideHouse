@@ -12,6 +12,7 @@ public class TideCurtain : UdonSharpBehaviour
     public const byte Privacy = 2;
 
     public Transform cloth;
+    public AudioSource gliders;
     public float spreadWidth;
     public float stackWidth;
     public float privacyWidth;
@@ -30,6 +31,12 @@ public class TideCurtain : UdonSharpBehaviour
     public override void Interact()
     {
         TideCurtain controller = Utilities.IsValid(leader) ? leader : this;
+        var runners=controller.gliders;
+        if(runners!=null && !runners.isPlaying){
+            runners.transform.position=cloth!=null?cloth.position:transform.position;
+            runners.pitch=.97f+.013f*Mathf.Repeat(Mathf.Abs(runners.transform.position.x),4f);
+            runners.Play();
+        }
         if (Networking.IsOwner(controller.gameObject)) controller.ToggleDirection();
         else controller.SendCustomNetworkEvent(NetworkEventTarget.Owner, nameof(ToggleDirection));
     }

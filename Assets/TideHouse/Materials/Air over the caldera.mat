@@ -1,0 +1,53 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!21 &2100000
+Material:
+  serializedVersion: 8
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Air over the caldera
+  m_Shader: {fileID: 4800000, guid: b0ce9a26cf082d44ea0cfca7c1db1418, type: 3}
+  m_Parent: {fileID: 0}
+  m_ModifiedSerializedProperties: 0
+  m_ValidKeywords: []
+  m_InvalidKeywords: []
+  m_LightmapFlags: 4
+  m_EnableInstancingVariants: 0
+  m_DoubleSidedGI: 0
+  m_CustomRenderQueue: -1
+  stringTagMap: {}
+  disabledShaderPasses: []
+  m_LockedProperties: 
+  m_SavedProperties:
+    serializedVersion: 3
+    m_TexEnvs:
+    - _Forest:
+        m_Texture: {fileID: 2800000, guid: 5b9f2660b6ca467db3c663902eb54aa5, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _Survey:
+        m_Texture: {fileID: 2800000, guid: 9c51c585754794a41943c9e06d200845, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    - _VillageLight:
+        m_Texture: {fileID: 2800000, guid: 558c410775eaa7849880f61073c92321, type: 2}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
+    m_Ints: []
+    m_Floats:
+    - _AlpineSnow: 1
+    - _Night: 1
+    - _RainIntensity: 0.38176283
+    - _SnowAmount: 0
+    - _Wetness: 0.46545532
+    m_Colors:
+    - _AlpineLight: {r: 0.34, g: 0.67, b: -0.62, a: 1}
+    - _CrownCycle: {r: 0, g: 1, b: 0, a: 0}
+    - _LandChart: {r: -0.001183416, g: -0.0018537218, b: 0.45858043, a: -0.30080783}
+    - _RidgeClimate: {r: 1, g: 0, b: 0.15, a: 0.87}
+    - _RidgeWater: {r: 0, g: 0, b: 0, a: 0}
+    - _Seasons: {r: 0, g: 1, b: 0, a: 0}
+    - _SkyTint: {r: 0.086657844, g: 0.12522404, b: 0.1986695, a: 0.691424}
+  m_BuildTextureStacks: []

@@ -120,7 +120,7 @@ namespace JejuCozyLoft
         private int currentFront;
         private float frontWeight, frontPhase;
         public GameObject harborBankRoot,hillBankRoot,showerBankRoot;
-        public Material summitMaterial;
+        public Material summitMaterial, ridgeTop;
         public Renderer summitTerrain;
         public Material harborMist, hillCloud, showerShaft;
         public ParticleSystem driftSnow;
@@ -196,7 +196,7 @@ namespace JejuCozyLoft
                 float w, p;
                 if (offshoreRumble != null && !offshoreRumble.mute && Forecast(seconds-age,out w,out p)==OffshoreStorm && w>.35f)
                 {
-                    dryThunderVolume = .20f*w*_natureVolumeScale*(1f-.33f*canvasCover);
+                    dryThunderVolume = .104f*w*_natureVolumeScale*(1f-.33f*canvasCover);
                     offshoreRumble.volume = dryThunderVolume*(1f-.86f*submergedListener)*(1f-.49f*cabinCover);
                     offshoreRumble.Play();
                 }
@@ -227,7 +227,7 @@ namespace JejuCozyLoft
                 lastThunderSlot=slot;
                 if(thunderSource!=null && !thunderSource.mute){
                     thunderSource.pitch=.90f+distance*.18f;
-                    dryThunderVolume=(.48f-distance*.13f)*_rainVolumeScale*(1f-.24f*canvasCover);
+                    dryThunderVolume=(.196f-distance*.057f)*_rainVolumeScale*(1f-.24f*canvasCover);
                     thunderSource.volume=dryThunderVolume*(1f-.86f*submergedListener)*(1f-.49f*cabinCover);
                     thunderSource.Play();
                 }
@@ -245,6 +245,9 @@ namespace JejuCozyLoft
         public AudioSource cricketsAudio;
         public AudioSource breezeAudio;
         public AudioSource oceanWavesAudio;
+        public AudioSource closeWater, deepWater;
+        [System.NonSerialized] public float musicSpace=1f;
+
 
         [Header("UI Readout")]
         public Text statusLabel;
@@ -1086,6 +1089,12 @@ namespace JejuCozyLoft
             float rime = weatherOverride==0 ? .48f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.16f,-.71f,AirMass(serverSec))) : 0;
             float alpineFront = currentFront==SummitSnow || currentFront==SnowDrift ? frontWeight : 0;
             float alpineSnow = Mathf.Max(Mathf.Max(rime, alpineFront), Mathf.Max(_smoothSnow, _snowAccumulation));
+            if (ridgeTop!=null) {
+                ridgeTop.SetVector("_RidgeClimate",new Vector4(nightW,sunsetW,overcast,_brightnessMultiplier));
+                ridgeTop.SetVector("_RidgeWater",new Vector4(alpineSnow,_smoothSnow,_smoothRain,fogBank));
+                ridgeTop.SetVector("_CrownCycle",seasons);
+                ridgeTop.SetVector("_AlpineLight",new Vector4(-toLight.x,toLight.y,-toLight.z,1f));
+            }
             float offshore=currentFront==OffshoreStorm?frontWeight:0f;
             float blowing=currentFront==SnowDrift?frontWeight*FrontWind(currentFront,frontPhase):0f;
             float clarity=solarWeight*Mathf.SmoothStep(0,1,Mathf.InverseLerp(.08f,.67f,toLight.y))
@@ -1586,6 +1595,8 @@ namespace JejuCozyLoft
                 highAircraft.localScale=Vector3.one*Mathf.SmoothStep(0f,1f,Mathf.Min(fly,83f-fly)/4f);}
         }
 
+        // The close surf replaces the distant wash. During a front, make room for
+        // roof runoff and rain without stacking full-volume coastal loops.
         private void ApplyAudioMix(float rainAmt, float snowAmt, float gameHour, float gust)
         {
             // Local listener only. The open vestibule admits more sound than the covered sleeping area.
@@ -1599,33 +1610,43 @@ namespace JejuCozyLoft
                 canvasCover=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.06f,.24f,clearance))
                     *Mathf.Lerp(1f,.44f,Mathf.InverseLerp(.12f,.99f,p.z));
             }
+            float rainDensity=Mathf.Clamp01(rainAmt);
+            float breezeBed=.741f-.218f*rainDensity;
+            float horizonBed=.79f-.169f*rainDensity;
             if (rainAudio != null)
             {
                 // Continuous rain + gentle residual eaves runoff crossfade (zero sudden cutoff)
                 float liquidResidue = _surfaceWetness * Mathf.Clamp01(1f - snowAmt * 1.15f) * 0.20f;
                 float rainAudFactor = WeatherRamp(0.015f, 0.92f, Mathf.Clamp01(rainAmt + liquidResidue));
-                rainAudio.volume = 0.42f * rainAudFactor * _rainVolumeScale * (1f-.43f*canvasCover) * (1f-.65f*submergedListener)*Mathf.Lerp(1f,0.34f,cabinCover);
+                rainAudio.volume = .126f * rainAudFactor * .716f * _rainVolumeScale * (1f-.43f*canvasCover) * (1f-.65f*submergedListener)*Mathf.Lerp(1f,0.34f,cabinCover);
             }
+            // Close water against the boards, masked by the cabin and by the surface.
+            if(closeWater!=null){
+                float lapping=(.086f-.014f*rainAmt+.015f*gust)*_natureVolumeScale;
+                closeWater.volume=lapping*(1f-.79f*cabinCover)*(1f-.91f*submergedListener);
+            }
+            if(deepWater!=null)deepWater.volume=.185f*_natureVolumeScale*submergedListener;
+            musicSpace=(1f-.163f*rainAmt-.084f*snowAmt)*Mathf.Lerp(.79f,1f,cabinCover)*(1f-.68f*submergedListener);
             float drizzle=currentFront==Drizzle?frontWeight:0f;
-            if(drizzleDrops!=null) drizzleDrops.volume=.25f*drizzle*_rainVolumeScale*(1f-.32f*canvasCover)*Mathf.Lerp(1f,0.17f,cabinCover);
+            if(drizzleDrops!=null) drizzleDrops.volume=.097f*drizzle*_rainVolumeScale*(1f-.32f*canvasCover)*Mathf.Lerp(1f,0.17f,cabinCover)*(1f-.94f*submergedListener);
             if(snowWhisper!=null)
-                snowWhisper.volume=(currentFront==SnowDrift?frontWeight*windFront:0f)*Mathf.Clamp01(_snowAccumulation*2f)*.26f*_natureVolumeScale*(1f-.6f*canvasCover)*Mathf.Lerp(1f,0.1f,cabinCover);
+                snowWhisper.volume=(currentFront==SnowDrift?frontWeight*windFront:0f)*Mathf.Clamp01(_snowAccumulation*2f)*.144f*_natureVolumeScale*(1f-.6f*canvasCover)*Mathf.Lerp(1f,0.1f,cabinCover)*(1f-.92f*submergedListener);
             if (cricketsAudio != null)
             {
                 float duskFadeIn = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(16.8f, 18.6f, gameHour));
                 float dawnFadeOut = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(4.8f, 6.4f, gameHour));
                 float nightOrDuskWeight = gameHour >= 12f ? duskFadeIn : dawnFadeOut;
                 float calmFactor = Mathf.Clamp01(1f - (rainAmt + snowAmt) * 1.15f);
-                cricketsAudio.volume = 0.26f * nightOrDuskWeight * calmFactor * _natureVolumeScale;
+                cricketsAudio.volume = .157f * nightOrDuskWeight * calmFactor * _natureVolumeScale;
             }
             if (breezeAudio != null)
             {
-                breezeAudio.volume = (0.16f + 0.14f * gust + .21f * windFront + 0.12f * snowAmt + 0.08f * _smoothOvercast) * _natureVolumeScale * (1f-.58f*canvasCover)*Mathf.Lerp(1f,0.14f,cabinCover);
+                breezeAudio.volume = breezeBed * (.091f + .064f * gust + .057f * windFront + .041f * snowAmt + .025f * _smoothOvercast) * _natureVolumeScale * (1f-.58f*canvasCover)*Mathf.Lerp(1f,0.14f,cabinCover)*(1f-.89f*submergedListener);
             }
             if (oceanWavesAudio != null)
             {
                 // Distant coastal ocean waves: gentle rolling swell, gradually livelier in rainy/overcast coastal wind
-                oceanWavesAudio.volume = (0.34f + (currentFront==SeaFog ? .09f*frontWeight : 0f) + 0.16f * rainAmt + 0.08f * gust + 0.06f * _smoothOvercast) * _natureVolumeScale * (1f-.48f*submergedListener)*Mathf.Lerp(1f,0.68f,cabinCover);
+                oceanWavesAudio.volume = horizonBed * (.117f + (currentFront==SeaFog ? .024f*frontWeight : 0f) + .012f * rainAmt + .016f * gust + .008f * _smoothOvercast) * _natureVolumeScale * (1f-.48f*submergedListener)*Mathf.Lerp(1f,0.68f,cabinCover);
             }
         }
 
