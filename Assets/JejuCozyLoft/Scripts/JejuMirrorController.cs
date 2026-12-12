@@ -56,6 +56,7 @@ namespace JejuCozyLoft
         private void Start()
         {
             if (startWithAvatarCutout) preferredMode = 3;
+            if(proximityMenu)MarkLens(preferredMode);
             RestoreDefaultIfIdle();
             ApplyMirrorOpacity();
         }
@@ -69,6 +70,15 @@ namespace JejuCozyLoft
         {
             return (tvWideLQ != null && tvWideLQ.activeSelf) || (tvWideHQ != null && tvWideHQ.activeSelf)
                 || (tvWideTransparent != null && tvWideTransparent.activeSelf);
+        }
+        // Visible selection is independent of visibility culling. These four
+        // small indicators change only when the local visitor selects a mode.
+        public Image[] lensPilots;
+        public void MarkLens(int choice)
+        {
+            if (lensPilots == null || lensPilots.Length != 4) return;
+            for (int k=0;k<4;k++)
+                if (lensPilots[k]!=null) lensPilots[k].enabled = k==choice;
         }
         public Slider opacitySlider;
         public Text opacityReadout;
@@ -112,7 +122,8 @@ namespace JejuCozyLoft
         private void SelectPhysicalMode(int mode)
         {
             preferredMode = mode;
-            UpdateLabels(mode==0?"꺼짐":mode==1?"LQ":mode==2?"HQ":"컷아웃");
+            MarkLens(mode);
+            UpdateLabels(mode==0?"꺼짐":mode==1?"가볍게":mode==2?"전체":"아바타");
             UpdatePhysicalMirror();
         }
         private void UpdatePhysicalMirror()
@@ -177,6 +188,7 @@ namespace JejuCozyLoft
         }
         public void SuspendViews()
         {
+            MarkLens(0);
             bool linkedViewActive = defaultFullLength ? HasWideView() :
                 ((mirrorLQ != null && mirrorLQ.activeSelf) || (mirrorHQ != null && mirrorHQ.activeSelf) ||
                  (mirrorCutout != null && mirrorCutout.activeSelf));
@@ -207,10 +219,15 @@ namespace JejuCozyLoft
             SuspendViews();
             if (view == null) { RestoreDefaultIfIdle(); return; }
             view.SetActive(true);
+            if (defaultFullLength)
+                MarkLens(view==tvWideHQ ? 2 : view==tvWideLQ ? 1 : view==tvWideTransparent ? 3 : 0);
+            else
+                MarkLens(view==mirrorHQ ? 2 : view==mirrorLQ ? 1 : view==mirrorCutout ? 3 : 0);
             UpdateLabels(label);
         }
         public void ClearLinkedMirror()
         {
+            MarkLens(0);
             if (defaultFullLength)
             {
                 tvWideLQ.SetActive(false); tvWideHQ.SetActive(false); tvWideTransparent.SetActive(false);
@@ -234,6 +251,7 @@ namespace JejuCozyLoft
             if(sharedTVMirror!=null && view!=null){
                 var companion=view==tvWideLQ?sharedTVMirror.mirrorLQ:view==tvWideHQ?sharedTVMirror.mirrorHQ:sharedTVMirror.mirrorCutout;
                 companion.SetActive(true);sharedTVMirror.UpdateLabels(label);
+                sharedTVMirror.MarkLens(view==tvWideLQ?1:view==tvWideHQ?2:3);
                 if (sharedTVMirror.videoControls != null) sharedTVMirror.videoControls.SetActive(false);
             }
         }
