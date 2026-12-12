@@ -64,6 +64,7 @@ Shader "Tide House/Mainland"
                 o.color=v.color;
                 o.inland=v.profile.x;
                 o.porch=v.profile.yzw;
+                if(v.profile.x< -1400 && v.profile.x> -1500)o.porch.y=saturate(v.normal.y);
                 o.distance=length(mul(UNITY_MATRIX_MV,v.pos).xyz);
                 UNITY_TRANSFER_FOG(o,o.pos);
                 return o;
@@ -161,6 +162,16 @@ Shader "Tide House/Mainland"
                     half wisp=sin(.94*pc.x+1.27*pc.y)*sin(.73*pc.y-2.05*pc.x);
                     lit*=1+.061*wisp+leaf*(.16*wisp+.47*fleck-.094);
                     lit=lerp(lit,half3(.096,.113,.134),leaf*_SnowAmount*.36);
+                }
+                // Static fittings share the terrain material. Profile carries the
+                // lens output and the top-facing fraction of each pressed cap.
+                UNITY_BRANCH if(i.inland< -1400 && i.inland> -1500){
+                    half horizontal=saturate(i.porch.y);
+                    half rime=smoothstep(.25,.96,_SnowAmount)*smoothstep(.49,.91,horizontal);
+                    half3 enamel=lerp(i.color.rgb,half3(.62,.67,.71),rime)*(.9-.2*_Wetness);
+                    half3 glow=wash.g*half3(.73,.46,.22)+wash.b*half3(.306,.426,.56);
+                    half3 ambient=half3(.042,.06,.089)+i.light*.83+glow*.44;
+                    lit=enamel*ambient*(.8+.2*horizontal)+dusk*i.color.rgb*i.porch.x;
                 }
                 UNITY_BRANCH if(i.inland< -3000)lit=FarmLight(i,lit,dusk);
                 // Expose the shaded coastal ridge gently after dark, before the weather haze.
