@@ -23,6 +23,7 @@ public static class TidePlayCheck
     public static void Run()
     {
         EditorSceneManager.OpenScene(TideHouse.ScenePath);SessionState.SetInt(Key,1);
+        SessionState.SetBool(Key+"ApproachedReef",false);
         SessionState.SetFloat(Key+"Deadline",(float)EditorApplication.timeSinceStartup+115);
         EditorApplication.EnterPlaymode();
     }
@@ -75,7 +76,7 @@ public static class TidePlayCheck
         var lamps=views.cabinLamps;
         var contacts=views.fittings.OrderBy(k=>k.transform.position.y).ToArray();
         Demand(!GameObject.Find("Tide light panels") && views.cabinState.Length==0 &&
-            views.soundReadouts.Length==0 && contacts.Length==18,"Retired panels");
+            views.soundReadouts.Length==0 && contacts.Length==(views.deckLantern?19:18),"Retired panels");
         Demand(lamps.Length==8 && views.cabinDiffusers.Length==8,"Lamp addresses");
         foreach(var k in contacts){
              var key=UdonSharpEditorUtility.GetBackingUdonBehaviour(k);
@@ -96,6 +97,14 @@ public static class TidePlayCheck
                     var u=UdonSharpEditorUtility.GetBackingUdonBehaviour(k);
                     Demand((bool)u.GetProgramVariable("isOn")==lit && k.enamel.sharedMaterial==(lit?k.live:k.idle),"Pilot "+k.name);
                 }
+            }
+            if(views.deckLantern){
+                Demand(views.deckLantern.gameObject.activeSelf && contacts.Count(k=>k.circuit==21)==1,"Reading lamp");
+                Tap(21);State(21,false);
+                Demand(!views.deckLantern.gameObject.activeSelf && lamps.All(l=>l.gameObject.activeSelf),"Tea lamp isolation");
+                Tap(21);State(21,true);
+                Demand(views.deckLantern.gameObject.activeSelf,"Tea lamp return");
+                Debug.Log("TIDE_TEA_OK physical dial, light pool, shaded glass and separate cabin lamps");
             }
             void InspectBank(int off){
                 for(int j=0;j<8;++j){
@@ -142,7 +151,7 @@ public static class TidePlayCheck
 
     static void VerifyMode(JejuMirrorController menu,GameObject expected,JejuMirrorController other,float opacity)
     {
-        Demand(menu.opacitySlider.gameObject.activeInHierarchy,"Mirror controls hidden");
+        Demand(menu.opacitySlider.gameObject.activeInHierarchy,"Mirror controls hidden "+menu.name+" at "+Networking.LocalPlayer.GetPosition());
         foreach(var surface in menu.adjustableViews){
             bool visible=surface.gameObject.activeInHierarchy && surface.enabled;
             Demand(visible==(surface.gameObject==expected),"Active mirror mode "+surface.name+" on "+menu.name);
@@ -228,6 +237,19 @@ public static class TidePlayCheck
                 var player=Networking.LocalPlayer;
                 var lounge=mirrors.loungeMirror.GetComponentInParent<JejuMirrorController>(true);
                 var reef=mirrors.reefMirror.GetComponentInParent<JejuMirrorController>(true);
+                if(step==10 && mirrors.reefControls && !SessionState.GetBool(Key+"ApproachedReef",false)){
+                    // People standing in the centre see the reflection and the
+                    // marker. The controls open at the stem, on the left.
+                    var panel=mirrors.reefControls;
+                    var head=player.GetTrackingData(VRCPlayerApi.TrackingDataType.Head).position;
+                    Debug.Log("TIDE_REEF_APPROACH head="+head+" controls="+panel.transform.position+" shown="+panel.activeSelf);
+                    Demand(!panel.activeSelf,"Reef controls shown before approach");
+                    var target=panel.transform.position+new Vector3(.52f,-.965f,1.001f);
+                    SessionState.SetBool(Key+"ApproachedReef",true);
+                    player.TeleportTo(target,Quaternion.Euler(0,180f,0));
+                    started=EditorApplication.timeSinceStartup;
+                    return;
+                }
                 if(step<14){
                     var current=step<10?lounge:reef;
                     var other=step<10?reef:lounge;
@@ -245,6 +267,7 @@ public static class TidePlayCheck
                     else if(step==9) player.TeleportTo(new Vector3(10.1f,-4.23f,-3.22f),Quaternion.identity);
                     else player.TeleportTo(new Vector3(.18f,.75f,-6.51f),Quaternion.identity);
                 }else if(step==14){
+                    if(mirrors.reefControls)Demand(!mirrors.reefControls.activeSelf,"Reef controls still visible in lounge");
                     VerifyMode(lounge,null,reef,.42f);
                     SelectMode(lounge,"SetMirrorHQ");
                 }else if(step==15){
@@ -260,6 +283,7 @@ public static class TidePlayCheck
                     player.TeleportTo(new Vector3(34f,-7.3f,0f),Quaternion.identity);
                 }else{
                     Demand(Vector3.Distance(player.GetPosition(),mirrors.reefLanding.position)<.65f,"Dive boundary recovery "+player.GetPosition());
+                    if(mirrors.reefControls)Demand(!mirrors.reefControls.activeSelf,"Reef controls still visible in lounge");
                     VerifyMode(lounge,null,reef,.42f);
                     Debug.Log("TIDE_LOCAL_VIEWS_OK both panels, four modes, slider events, five pointer targets each, independent settings, nearest renderer and boundary return");
                     SessionState.SetInt(Key,0);EditorApplication.ExitPlaymode();EditorApplication.Exit(0);return;

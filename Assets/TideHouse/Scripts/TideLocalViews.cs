@@ -46,6 +46,7 @@ public class TideLocalViews : UdonSharpBehaviour
     // The amber room pilot means "at least one lamp here is on". One
     // press darkens a partially lit room. A second press restores it all.
     public int[] roomCircuits;
+    public Light deckLantern;
     private bool IsRoomLit(int mask)
     {
         for (int n=0; n<cabinLamps.Length; n++)
@@ -137,6 +138,14 @@ public class TideLocalViews : UdonSharpBehaviour
         if (!byHand && Time.unscaledTime-lastGrip<.16f) return;
         lastPoint=Time.unscaledTime;
         if (switchClick!=null) switchClick.transform.position=point;
+        if (number==21 && deckLantern!=null)
+        {
+            bool on=!deckLantern.gameObject.activeSelf;
+            deckLantern.gameObject.SetActive(on);
+            Seat(21,on,0);
+            if (switchClick!=null && !switchClick.mute) switchClick.Play();
+            return;
+        }
         if (number>=22) { SwitchRoom(number-22); return; }
 
         if (number>=0 && number<8) { SwitchLamp(number); return; }
@@ -157,6 +166,7 @@ public class TideLocalViews : UdonSharpBehaviour
             for(int n=0; n<cabinLamps.Length; n++)
                 if(cabinLamps[n] != null) ShowLamp(n, cabinLamps[n].gameObject.activeSelf);
         RefreshRoomPilots();
+        if (deckLantern!=null) Seat(21,deckLantern.gameObject.activeSelf,0);
         ApplyAudio();
         _CheckPosition();
     }

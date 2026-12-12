@@ -157,7 +157,8 @@ public static class HarbourFittings
             board=control;
             var placed=GameObject.Find("Hand fitted switches");
             root=placed?placed.transform:Child(null,"Hand fitted switches");
-            reuse=placed?board.fittings:null;
+            // The portable reading lamp is fixed to the tea table, outside this bank.
+            reuse=placed&&board.fittings!=null?board.fittings.Where(k=>!k||k.circuit!=21).ToArray():null;
             if(placed&&(!board||reuse==null||reuse.Length==0||reuse.Any(k=>!k||k.transform.parent!=root||k.room!=board)))
                 throw new Exception("Existing joinery is incomplete");
             on=Surface("Lit pilot",1);
@@ -183,6 +184,8 @@ public static class HarbourFittings
                 var name=f.Key+" switch plates";var trim=root.Find(name);
                 Renderer(trim?trim:Child(root,name),f.Value.Bake(f.Key+" joinery"),off);
             }
+            if(board.fittings!=null)
+                pieces.AddRange(board.fittings.Where(k=>k&&k.circuit==21));
             board.fittings=pieces.ToArray();
             var src=board.switchClick;
             if(!src || !board.worldEffects.Contains(src))throw new Exception("Click channel");
