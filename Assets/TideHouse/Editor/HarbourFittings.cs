@@ -37,12 +37,14 @@ public static class HarbourFittings
         Dirty(UdonSharpEditorUtility.GetBackingUdonBehaviour(obj));
     }
     static MeshRenderer Renderer(Transform t,Mesh mesh,Material m) {
-        t.gameObject.AddComponent<MeshFilter>().sharedMesh=mesh;
-        var a=t.gameObject.AddComponent<MeshRenderer>();
+        var f=t.GetComponent<MeshFilter>();if(!f)f=t.gameObject.AddComponent<MeshFilter>();
+        f.sharedMesh=mesh;Dirty(f);
+        var a=t.GetComponent<MeshRenderer>();if(!a)a=t.gameObject.AddComponent<MeshRenderer>();
         a.sharedMaterial=m;
         a.shadowCastingMode=ShadowCastingMode.Off;
         a.lightProbeUsage=LightProbeUsage.BlendProbes;
         a.reflectionProbeUsage=ReflectionProbeUsage.Simple;
+        a.allowOcclusionWhenDynamic=false;Dirty(a);
         return a;
     }
     static Material Surface(string name,float pilot) {
@@ -147,16 +149,21 @@ public static class HarbourFittings
         public readonly Board board;
         readonly Material on,off;
         readonly List<HarbourSwitch> pieces=new List<HarbourSwitch>();
+        readonly HarbourSwitch[] reuse;
         readonly Dictionary<string,Mesh> caps=new Dictionary<string,Mesh>();
         readonly Dictionary<string,Parts> frames=new Dictionary<string,Parts>();
         string section;
         public Shop(Board control) {
             board=control;
-            root=Child(null,"Hand fitted switches");
+            var placed=GameObject.Find("Hand fitted switches");
+            root=placed?placed.transform:Child(null,"Hand fitted switches");
+            reuse=placed?board.fittings:null;
+            if(placed&&(!board||reuse==null||reuse.Length==0||reuse.Any(k=>!k||k.transform.parent!=root||k.room!=board)))
+                throw new Exception("Existing joinery is incomplete");
             on=Surface("Lit pilot",1);
             off=Surface("Resting pilot",0);
         }
-        public void Room(string room){section=room;frames[room]=new Parts();}
+        public void Room(string room){section=room;if(!frames.ContainsKey(room))frames[room]=new Parts();}
         Parts At(Vector3 point,Quaternion face,float size=1) {
             var f=frames[section];
             f.org=point;f.rot=face;f.scale=size;
@@ -171,8 +178,11 @@ public static class HarbourFittings
             f.Stroke(x-.0024f,y-.0011f*turn,x+.0024f,y+.0011f*turn,z+.0020f,.00086f,shadow);
         }
         public void FinishRoom(){
-            foreach(var f in frames)
-                Renderer(Child(root,f.Key+" switch plates"),f.Value.Bake(f.Key+" joinery"),off);
+            if(reuse!=null&&reuse.Any(item=>!pieces.Contains(item)))throw new Exception("Unclaimed rocker");
+            foreach(var f in frames){
+                var name=f.Key+" switch plates";var trim=root.Find(name);
+                Renderer(trim?trim:Child(root,name),f.Value.Bake(f.Key+" joinery"),off);
+            }
             board.fittings=pieces.ToArray();
             var src=board.switchClick;
             if(!src || !board.worldEffects.Contains(src))throw new Exception("Click channel");
@@ -189,7 +199,7 @@ public static class HarbourFittings
             Debug.Log("HARDWARE SAVED "+pieces.Count+" keys, "+frames.Count+" groups, "+caps.Count+" cap patterns");
         }
 
-        enum Kind { Ceramic,Toffee,Timer,Stair,Reading,Dial,Power,Dim,Leaf,Star,Ceiling }
+        enum Kind { Ceramic,Toffee,Timer,Stair,Reading,Dial,Power,Dim,Leaf,Star,Ceiling,Landing,Wall,Mirror,Vanity,FootRight,FootLeft,Down,Porch,All,Task }
         Mesh Cap(Kind kind){
             string name="Key "+kind;
             if(caps.TryGetValue(name,out var old))return old;
@@ -207,17 +217,33 @@ public static class HarbourFittings
                 f.Disc(0,.0218f,.03035f,.00161f,.0006f,amber,3);
             }
             else {
-                bool rounded=kind==Kind.Power;
+                bool rounded=kind==Kind.Power||kind==Kind.Task;
                 bool small=kind==Kind.Toffee;
-                bool muted=kind==Kind.Timer || kind==Kind.Leaf || kind==Kind.Star;
+                bool muted=kind==Kind.All || kind==Kind.Timer || kind==Kind.Leaf || kind==Kind.Star || kind==Kind.Down || kind==Kind.Mirror;
                 float w=rounded?.055f:.062f,h=rounded?.055f:.078f,r=rounded?w*.5f:.008f;
                 f.Slab(0,0,-.0063f,w,h,.0094f,r,.0016f,rounded?groove:edge,rounded?7:3);
                 f.Slab(0,0,.0022f,w-.002f,h-.002f,.0077f,r-.001f,.003f,rounded||small ? gold : muted?enamel:porcelain,rounded?7:3);
                 float z=.01012f;
                 Color32 label=muted ? chalk:ink;
-                if(rounded){
+                if(kind==Kind.Task){
+                    f.Stroke(-.01f,.009f,.010f,.009f,z,.0024f,label);
+                    f.Stroke(-.01f,.009f,-.014f,-.002f,z,.0024f,label);
+                    f.Stroke(.01f,.009f,.014f,-.002f,z,.0024f,label);
+                    f.Stroke(-.014f,-.002f,.014f,-.002f,z,.0024f,label);
+                    for(int j=-1;j<=1;j++)f.Stroke(.0055f*j,-.006f,.008f*j,-.011f,z,.0023f,label);
+                } else if(rounded){
                     f.Arc(0,0,.0102f,119,421,z,.0022f,label);
                     f.Stroke(0,.014f,0,.001f,z,.00245f,label);
+                } else if(kind==Kind.All){
+                    // Three lamps under one roof. Independent lamps retain
+                    // their own pictograms even when under the same cover.
+                    f.Stroke(-.017f,.001f,0,.0125f,z,.0026f,label);
+                    f.Stroke(0,.0125f,.017f,.001f,z,.0026f,label);
+                    for(int j=-1;j<=1;j++){
+                        f.Stroke(j*.0104f,.003f,j*.0104f,-.005f,z,.0018f,label);
+                        f.Disc(j*.0104f,-.008f,z,.0036f,.00053f,label,4,.00012f);
+                    }
+                    f.Stroke(-.014f,-.0154f,.014f,-.0154f,z,.002f,label);
                 } else if(kind==Kind.Stair){
                     for(int i=0;i<3;i++){
                         float x=.014f-i*.009f,y=-.012f+i*.007f;
@@ -232,6 +258,42 @@ public static class HarbourFittings
                     }
                     f.Arc(-.010f,-.002f,.009f,46,314,z,.002f,label);
                     f.Arc(-.0045f,-.002f,.0064f,94,266,z,.0017f,label,12);
+                } else if(kind==Kind.FootLeft||kind==Kind.FootRight){
+                    // The ticks are the two pools of light beneath the shoe cabinet.
+                    bool left=kind==Kind.FootLeft;
+                    f.Stroke(-.013f,.008f,.013f,.008f,z,.0022f,label);
+                    f.Stroke(0,.008f,0,-.004f,z,.0016f,label);
+                    foreach(float j in new[]{-.013f,.013f}){
+                        f.Stroke(j,.008f,j,-.004f,z,.0021f,label);
+                        f.Stroke(j,-.004f,0,-.004f,z,.002f,label);
+                    }
+                    float spot=left?.0066f:-.0066f;
+                    for(int k=-1;k<2;k++)f.Stroke(spot+.0022f*k,-.007f,spot+.0048f*k,-.012f,z,.0018f,label);
+                } else if(kind==Kind.Wall || kind==Kind.Landing){
+                    f.Stroke(.012f,.013f,.012f,-.014f,z,.0021f,label);
+                    f.Stroke(.012f,-.002f,.005f,-.002f,z,.003f,label);
+                    f.Slab(-.001f,-.002f,z-.00005f,.011f,.017f,.00029f,.002f,.00008f,label);
+                    if(kind==Kind.Landing)f.Stroke(-.014f,-.014f,.01f,-.014f,z,.002f,label);
+                    else f.Stroke(-.013f,-.006f,-.009f,-.003f,z,.0019f,label);
+                } else if(kind==Kind.Mirror || kind==Kind.Vanity){
+                    float top=kind==Kind.Vanity?.006f:.012f;
+                    foreach(int j in new[]{-1,1}){
+                        f.Stroke(j*.008f,-.013f,j*.008f,top,z,.002f,label);
+                        f.Stroke(-.008f,j<0?-.013f:top,.008f,j<0?-.013f:top,z,.002f,label);
+                    }
+                    f.Stroke(-.003f,-.001f,.002f,.004f,z,.0016f,label);
+                    f.Stroke(-.002f,-.006f,.004f,0,z,.0016f,label);
+                    if(kind==Kind.Vanity)f.Stroke(-.012f,.0115f,.012f,.0115f,z,.0028f,label);
+                    else foreach(int j in new[]{-1,1})f.Stroke(.012f*j,-.008f,.012f*j,.008f,z,.0014f,label);
+                } else if(kind==Kind.Down){
+                    f.Stroke(-.014f,.008f,.014f,.008f,z,.0023f,label);
+                    f.Stroke(-.01f,.004f,.010f,.004f,z,.002f,label);
+                    for(int j=-1;j<=1;j++)f.Stroke(.006f*j,0,.011f*j,-.010f,z,.0021f,label);
+                } else if(kind==Kind.Porch){
+                    f.Stroke(-.014f,.003f,0,.013f,z,.0022f,label);
+                    f.Stroke(0,.013f,.014f,.003f,z,.0022f,label);
+                    f.Stroke(0,.012f,0,.002f,z,.002f,label);
+                    f.Arc(0,-.005f,.0065f,0,360,z,.0021f,label,14);
                 } else if(kind==Kind.Ceiling || kind==Kind.Reading){
                     f.Stroke(0,.011f,0,.003f,z,.002f,label);
                     f.Arc(0,-.006f,.0107f,0,180,z,.002f,label,12);
@@ -253,19 +315,27 @@ public static class HarbourFittings
             return caps[name]=f.Bake(name);
         }
         void Key(int id,string label,Vector3 point,Quaternion face,float size,Kind style,float sx=.128f,float sy=.151f){
-            var t=Child(root,"Contact "+id+" "+label);
+            string name="Contact "+id+" "+label;
+            var old=reuse==null?null:reuse.Where(item=>item.circuit==id&&!pieces.Contains(item))
+                .OrderBy(item=>(item.transform.position-point).sqrMagnitude).FirstOrDefault();
+            if(old && old.circuit!=id)throw new Exception("Circuit order "+id);
+            var t=old?old.transform:Child(root,name);
+            t.name=name;
             t.SetPositionAndRotation(point,face);
-            var take=t.gameObject.AddComponent<BoxCollider>();
+            var take=old?t.GetComponent<BoxCollider>():t.gameObject.AddComponent<BoxCollider>();
             take.isTrigger=true;
-            take.size=V(sx,sy,.054f);
-            take.center=V(0,0,.013f);
-            var sw=t.gameObject.AddUdonSharpComponent<HarbourSwitch>();
+            // Thin stationary hit faces prevent neighbouring contacts winning
+            // a diagonal ray along a staircase. Each front follows its cap.
+            float front=(style==Kind.Dial||style==Kind.Dim?.036f:.014f)*size;
+            take.size=V(sx,sy,front+.005f);
+            take.center=V(0,0,(front-.005f)*.5f);
+            var sw=old?old:t.gameObject.AddUdonSharpComponent<HarbourSwitch>();
             sw.room=board;
             sw.circuit=id;
             sw.rotary=style==Kind.Dim||style==Kind.Dial;
             sw.live=on;sw.idle=off;
             sw.isOn=true;
-            sw.cap=Child(t,sw.rotary ? "Brass spindle":"Rocker");
+            if(!old)sw.cap=Child(t,sw.rotary ? "Brass spindle":"Rocker");
             sw.cap.localScale=Vector3.one*size;
             sw.travel=sw.rotary ? 49 : style==Kind.Power ? -10.5f:-8;
             sw.enamel=Renderer(sw.cap,Cap(style),on);
@@ -274,7 +344,7 @@ public static class HarbourFittings
             var b=UdonSharpEditorUtility.GetBackingUdonBehaviour(sw);
             b.DisableInteractive=false;b.proximity=2.65f;
             b.InteractionText=label;
-            Dirty(b);
+            Dirty(b);Dirty(t);Dirty(t.gameObject);Dirty(sw.cap);Dirty(take);
             pieces.Add(sw);
         }
         // The cast frame is separate from the rocker. The pivot sits halfway up
@@ -292,14 +362,14 @@ public static class HarbourFittings
             Screw(f,0,.053f,.01655f);Screw(f,0,-.053f,.01655f,-1);
             Key(id,label,p+dir*(.0228f*size),face,size,style,width,height);
         }
-        public void Button(int id,string label,Vector3 p,Vector3 dir,float size,Vector3 top=default){
+        public void Button(int id,string label,Vector3 p,Vector3 dir,float size,Vector3 top=default,bool taskLight=false){
             var face=Frame(dir,top);
             var f=At(p,face,size);
             f.Disc(0,0,-.001f,.038f,.006f,shadow,6);
             f.Disc(0,0,.004f,.0366f,.004f,gold,6,.0015f);
             f.Disc(0,0,.007f,.0329f,.0032f,bakelite,6);
             f.Disc(0,0,.0098f,.0291f,.0012f,shadow,6);
-            Key(id,label,p+dir*(.0126f*size),face,size,Kind.Power,.122f,.124f);
+            Key(id,label,p+dir*(.0126f*size),face,size,taskLight?Kind.Task:Kind.Power,Clamp(.117f*size,.075f,.118f),Clamp(.117f*size,.075f,.118f));
         }
         public void Dimmer(Vector3 p,Vector3 dir,float k=1){
             var face=Frame(dir,Y);var f=At(p,face,k);
@@ -315,25 +385,116 @@ public static class HarbourFittings
             f.Arc(-.021f,-.033f,.0055f,0,360,.0177f,.0021f,chalk,12);
             f.Arc(.021f,-.033f,.0024f,0,360,.0177f,.0018f,chalk,10);
             Screw(f,0,.053f,.0175f);Screw(f,0,-.053f,.0175f,-1);
-            Key(19,"밝기 다이얼",p+dir*(.0224f*k),face,k,Kind.Dim,.128f,.153f);
+            Key(19,"실내등 밝기",p+dir*(.0224f*k),face,k,Kind.Dim,.128f,.153f);
         }
         public void Support(Vector3 p,Vector3 normal,float w,float h,float depth){
             var f=At(p,Frame(normal,Y));
             f.Slab(0,0,-.001f,w,h,depth+.001f,.012f,.0025f,walnut);
             f.Slab(0,0,depth-.001f,w-.008f,h-.008f,.002f,.009f,.0008f,rosewood);
         }
+        // A single cover sits flat against the substrate. The operating area
+        // of each rocker stays inside its own cell, including next to a dial.
+        Vector3 gang;Quaternion axes;
+        float gx,gy;
+        readonly List<Vector4> cells=new List<Vector4>();
+        public void Gang(Vector3 p,Vector3 outward,float width,float height){
+            gang=p;axes=Frame(outward,Y);gx=width*.5f;gy=height*.5f;
+            cells.Clear();
+            var f=At(gang,axes);
+            f.Slab(0,0,-.001f,width,height,.008f,.011f,.002f,shadow);
+            f.Slab(0,0,.0055f,width-.001f,height-.001f,.006f,.011f,.002f,walnut);
+            f.Slab(0,0,.011f,width-.007f,height-.007f,.003f,.009f,.001f,brass);
+            f.Slab(0,0,.0135f,width-.010f,height-.010f,.0038f,.008f,.00125f,edge);
+            foreach(int s in new[]{-1,1})
+                Screw(f,s*(gx-.0115f),s*(gy-.0115f),.0173f,s);
+        }
+        public void Leaf(int id,string label,float x,float y,string mark="All",float size=.86f){
+            var style=(Kind)Enum.Parse(typeof(Kind),mark);
+            bool dial=style==Kind.Dim;
+            float halfX=(dial?.043f:.035f)*size;
+            float halfY=(dial?.043f:.044f)*size;
+            if(Abs(x)+halfX>gx-.006f||Abs(y)+halfY>gy-.006f)
+                throw new Exception("Cap wider than its plate "+label);
+            foreach(var other in cells){
+                if(Abs(x-other.x)<other.z+halfX+.004f&&Abs(y-other.y)<other.w+halfY+.004f)
+                    throw new Exception("Touch faces overlap "+label);
+            }
+            cells.Add(new Vector4(x,y,halfX,halfY));
+            var basePoint=gang+axes*V(x,y,.01685f);
+            var f=At(basePoint,axes,size);
+            if(dial){
+                f.Disc(0,0,0,.033f,.0038f,bakelite,7);
+                for(int i=-3;i<=3;i++){
+                    float a=i*38*Deg2Rad;
+                    f.Stroke(-Sin(a)*.034f,Cos(a)*.034f,-Sin(a)*.041f,Cos(a)*.041f,.0017f,i==0?.0038f:.002f,ink);
+                }
+                f.Arc(-.021f,-.033f,.005f,0,360,.0017f,.0019f,ink,11);
+                f.Arc(.021f,-.033f,.0024f,0,360,.0017f,.0018f,ink,10);
+            }else{
+                f.Slab(0,0,0,.070f,.088f,.0031f,.011f,.0008f,gasket);
+                f.Slab(0,0,.0028f,.064f,.082f,.0012f,.009f,.0004f,shadow);
+            }
+            // The relief is scaled with its shell, not the room's transform.
+            Key(id,label,basePoint+axes*V(0,0,.00625f)*size,axes,size,style,
+                Min(.085f,2*halfX+.011f),Min(.095f,2*halfY+.008f));
+        }
+        public void StairSet(Vector3 p,Vector3 n){
+            Gang(p,n,.258f,.119f);
+            Leaf(24,"계단 조명 전체",0,0);
+            Leaf(6,"계단 벽등",.082f,0,"Stair");
+            Leaf(7,"층계참 벽등",-.082f,0,"Landing");
+        }
+        public void Slim(int id,string label,Vector3 p,Vector3 n){
+            var face=Frame(n,Y);var f=At(p,face);
+            f.Slab(0,0,-.0005f,.043f,.088f,.0092f,.006f,.0014f,walnut);
+            f.Slab(0,0,.008f,.041f,.084f,.002f,.005f,.0004f,brass);
+            f.Slab(0,0,.0095f,.040f,.082f,.0024f,.004f,.0006f,enamel);
+            f.Slab(0,0,.011f,.035f,.045f,.001f,.004f,.0004f,gasket);
+            Screw(f,0,.031f,.012f);Screw(f,0,-.031f,.012f,-1);
+            Key(id,label,p+n*.0145f,face,.494f,Kind.All,.067f,.102f);
+        }
+
+        public void KettleBase(Vector3 p){
+            var f=At(p,Frame(Y,X));
+            f.Disc(0,0,-.0005f,.093f,.010f,bakelite,8,.0016f);
+            f.Disc(0,0,.0068f,.0933f,.0016f,brass,8,.0004f);
+            f.Disc(0,0,.0094f,.089f,.0027f,gasket,8,.0006f);
+        }
+        public void SkylightTrim(int side){
+            // The moving cloth starts at |x| = 5.663. A fixed cord chase
+            // bridges the lower apron and the soffit, room side of the track.
+            var f=At(V(5.640f*side,0,-5.9967f),Frame(-X*side,Y));
+            f.Slab(0,.966f,-.031f,.064f,.074f,.062f,.005f,.0016f,bakelite);
+            f.Slab(0,2.104f,0,.055f,2.286f,.026f,.004f,.0014f,bakelite);
+            f.Slab(0,2.104f,.023f,.049f,2.286f,.00315f,.003f,.0008f,walnut);
+            f.Slab(0,3.242f,-.004f,.063f,.027f,.035f,.004f,.001f,bakelite);
+            f.Slab(0,.999f,.0295f,.056f,.002f,.0018f,.0005f,.0005f,brass);
+            f.Slab(0,3.232f,.0295f,.055f,.002f,.0018f,.0005f,.0005f,brass);
+            Screw(f,0,.966f,.031f,side);
+            Screw(f,0,3.244f,.031f,-side);
+        }
         public void ArmButton(int id,string label,float x){
-            // An angled end on the armrest can be read by a standing adult and
-            // by someone with eyes below the 0.7 metre seat arm.
-            var p=V(x,1.385f,-5.837f);
-            var normal=(Y*.58f-Z*.815f).normalized;
-            var f=At(p,Frame(-Z,Y));
-            f.Slab(0,0,-.011f,.108f,.060f,.032f,.010f,.004f,walnut);
-            f.Slab(0,-.006f,.016f,.094f,.053f,.017f,.009f,.003f,rosewood);
-            var face=p-Z*.032f+Y*.010f;
-            f=At(face,Frame(normal,Y));
-            f.Disc(0,0,-.020f,.036f,.022f,gasket,6,.003f);
-            Button(id,label,face+normal*.0018f,normal,.838f);
+            // The solid oak has a 64 mm top. The 42 mm bezel leaves an
+            // 11 mm wood margin on both sides. Reach it from the end seat.
+            Button(id,label,V(x,1.402f,-5.805f),Y,.552f,x<0?X:-X);
+        }
+        public void ShelfRadio(Vector3 p,Vector3 dir,float k,bool ledge=false){
+            // Felt feet transfer the weight to a board, never to the dial shafts.
+            var face=Frame(dir,Y);
+            var f=At(p,face,k);
+            f.Slab(0,-.1055f,-.025f,.421f,.017f,.152f,.006f,.001f,walnut);
+            f.Slab(0,-.104f,.126f,.420f,.013f,.003f,.004f,.0007f,ash);
+            for(int j=-1;j<=1;j+=2){
+                foreach(float at in new[]{.017f,.058f}){
+                    f.Slab(.151f*j,-.087f,at-.009f,.039f,.0204f,.018f,.004f,.0009f,gasket);
+                }
+                if(ledge)continue;
+                f.Slab(j*.134f,-.141f,-.022f,.024f,.095f,.026f,.004f,.001f,rosewood);
+                f.Slab(j*.134f,-.1138f,-.007f,.022f,.0166f,.093f,.002f,.001f,gold);
+                f.Slab(j*.134f,-.143f,.001f,.022f,.071f,.004f,.003f,.0009f,brass);
+                Screw(f,j*.134f,-.161f,.0051f,j);
+            }
+            Radio(p,dir,k);
         }
         public void Radio(Vector3 p,Vector3 dir,float size=1) {
             var face=Frame(dir,Y);var f=At(p,face,size);
@@ -371,7 +532,7 @@ public static class HarbourFittings
                         f.Stroke(x+.0036f*bar,-.049f-h,x+.0036f*bar,-.049f+h,z,.0018f,chalk);
                     }
                 }
-                Key(17+i,i==0?"배경 음악":"효과음",p+face*V(x,y,.085f)*size,face,.84f*size,Kind.Dial,.076f*size,.125f*size);
+                Key(17+i,i==0?"라디오 음악":"주변 소리와 효과음",p+face*V(x,y,.085f)*size,face,.84f*size,Kind.Dial,.076f*size,.125f*size);
             }
         }
     }
@@ -384,32 +545,116 @@ public static class HarbourFittings
 
     public static void Fit(){
         var s=SceneManager.GetActiveScene();
-        if(!s.path.StartsWith(A+"Scenes/")||GameObject.Find("Hand fitted switches"))throw new Exception("Unexpected joinery");
+        if(!s.path.StartsWith(A+"Scenes/"))throw new Exception("Unexpected joinery");
         if(!AssetDatabase.IsValidFolder(A+"Switchgear"))AssetDatabase.CreateFolder(A.TrimEnd('/'),"Switchgear");
         var b=O.FindObjectOfType<Board>();
         var w=new Shop(b);
-        var cabinet=GameObject.Find("Tide light panels").transform;
+        // Keep the hob clear and the shelf lamp reachable from the galley aisle.
+        // Move the oak coaster with the ceramic planter. It is a single box
+        // batched into the fitted cabinet mesh, so keep the original mesh intact.
+        TideHouse.RestLoungeCushions();
+        var galley=GameObject.Find("01 | House on the water/Tea room").transform;
+        var pot=galley.Find("CC0_Mirror_Plant");
+        var kettle=galley.Find("Indigo galley/CC0_Kitchen_Kettle");
+        var place=V(2.84f,1.630f,-.25f);
+        if((pot.position-place).sqrMagnitude>.000003f||
+            (kettle.position-V(2.98f,1.630f,-.12f)).sqrMagnitude>.000003f)throw new Exception("Galley placement");
+        var move=V(3.085f,1.627f,.913f)-place;
+        foreach(var prop in new[]{pot,galley.Find("Plant cachepot"),galley.Find("Foliage stem")}){
+            prop.position+=move;Dirty(prop);
+        }
+        var filter=GameObject.Find("Fixed joinery and fittings/Fittings 21 Cabin - Cabinet oak").GetComponent<MeshFilter>();
+        var trayPath=Folder+"Galley shelf and mat.asset";
+        var tray=AssetDatabase.LoadAssetAtPath<Mesh>(trayPath);
+        if(!tray){tray=O.Instantiate(filter.sharedMesh);AssetDatabase.CreateAsset(tray,trayPath);}
+        else EditorUtility.CopySerialized(filter.sharedMesh,tray);
+        var trayVertices=tray.vertices;int shifted=0;
+        for(int i=0;i<trayVertices.Length;i++){
+            var q=filter.transform.TransformPoint(trayVertices[i]);
+            var d=q-(place-Y*.01f);
+            if(Abs(d.x)>.121f||Abs(d.y)>.011f||Abs(d.z)>.111f)continue;
+            trayVertices[i]=filter.transform.InverseTransformPoint(q+move);shifted++;
+        }
+        if(shifted!=24)throw new Exception("Coaster vertices "+shifted);
+        tray.name="Galley shelf and mat";tray.vertices=trayVertices;tray.RecalculateBounds();
+        filter.sharedMesh=tray;Dirty(tray);Dirty(filter);
+        kettle.position=V(2.856f,1.619f,.703f);Dirty(kettle);
+        var former=GameObject.Find("Tide light panels");
+        if(former){
+        var cabinet=former.transform;
         foreach(var x in cabinet.Cast<Transform>().Where(t=>t.name=="Copper recess"||t.name=="Slate surround"||t.name=="Galley switches"||t.name=="Landing switches").ToArray())Remove(x);
         cabinet.name="Galley opal";
+        }else if(!GameObject.Find("Galley opal"))throw new Exception("Galley trim");
+        // The switch is above the free end of the counter. Neither the
+        // fingertip nor the cabinet light overhangs an induction zone.
+        var lampRoot=GameObject.Find("Galley opal").transform;
+        foreach(var part in new[]{"Cupboard lamp foot","Brass ring","Cupboard opal","Lantern finial"}){
+            var t=lampRoot.Find(part);
+            if(!t||Abs(t.position.z+.234f)>.00025f)throw new Exception("Shelf trim "+part);
+            t.position-=Z*.192f;Dirty(t);
+        }
+        if(b.cabinLamps[1].name!="Shelf lantern"||b.cabinLamps[5].name!="Washroom lamp")throw new Exception("Light order");
+        b.cabinLamps[1].transform.position=V(2.919f,2.422f,-.409f);
+        b.cabinLamps[5].transform.position=V(2.57f,2.604f,2.67f);
+        Dirty(b.cabinLamps[1].transform);Dirty(b.cabinLamps[5].transform);
         b.cabinState=new Text[0];
         b.soundReadouts=new Text[0];
+        b.roomCircuits=new[]{(1<<0)|(1<<1), (1<<2)|(1<<3), (1<<6)|(1<<7)};
         w.Room("Tea room");
-        w.Rock(0,"다실 펜던트",V(1.264f,1.933f,2.11f),-Z,1,"Ceiling");
-        w.Radio(V(1.348f,1.670f,2.108f),-Z,.977f);
-        w.Support(V(3.083f,2.246f,.066f),-X,.114f,.124f,.019f);
-        w.Rock(1,"선반 조명",V(3.063f,2.246f,.066f),-X,.742f,"Toffee");
-        w.Rock(5,"욕실 조명",V(3.221f,1.882f,3.018f),-X);
-        w.Support(V(-3.221f,2.320f,-.529f),X,.302f,.177f,.064f);
-        w.Rock(6,"계단 아래 조명",V(-3.156f,2.320f,-.607f),X,.966f,"Stair");
-        w.Rock(7,"계단 위 조명",V(-3.156f,2.320f,-.451f),X,.966f,"Ceiling");
+        w.KettleBase(kettle.position-Y*.012f);
+        // 103 mm plate in a 140 mm clear bay between two battens.
+        w.Gang(V(1.264f,1.811f,2.110f),-Z,.103f,.201f);
+        w.Leaf(22,"다실·주방 조명 전체",0,.046f);
+        w.Leaf(0,"다실 펜던트",0,-.046f,"Ceiling");
+        w.ShelfRadio(V(1.342f,1.557f,2.091f),-Z,.927f);
+        // Quartz edge is 55 mm high. A recessed 39 mm switch leaves the
+        // cabinet doors clear and sits outside both induction circles.
+        w.Button(1,"주방 선반등",V(2.60f,1.5795f,-.432f),-X,.518f,default,true);
+        w.Rock(5,"욕실 벽등",V(1.060f,1.803f,2.315f),-X,.80f,"Wall");
+        w.Support(V(-3.221f,2.320f,-.529f),X,.294f,.156f,.064f);
+        w.StairSet(V(-3.157f,2.320f,-.529f),X);
         w.Room("Lounge");
-        w.ArmButton(2,"왼쪽 독서등",-4.416f);
-        w.ArmButton(3,"오른쪽 독서등",4.416f);
+        w.ArmButton(2,"창가 독서등",-4.648f);
+        w.ArmButton(3,"창가 독서등",4.648f);
+        // The fixed oak jamb is 55 mm wide. Both controls sit away from the
+        // sliding sash. The slimmer master key is below the shade rocker.
+        w.Slim(23,"창가 독서등 전체",V(3.2405f,1.730f,-2.036f),-X);
         w.Room("Upper cabin");
-        w.Rock(4,"침실 벽등",V(.514f,4.416f,4.571f),-Z,.981f,"Reading");
-        w.Rock(6,"계단 아래 조명",V(-1.391f,4.705f,1.528f),X,.95f,"Stair");
-        w.Rock(7,"계단 위 조명",V(-1.391f,4.705f,1.706f),X,.95f,"Ceiling");
-        w.Radio(V(-1.391f,4.455f,1.617f),X);
+        w.Rock(4,"침실 벽등",V(.514f,4.505f,4.571f),-Z,.898f,"Wall");
+        w.StairSet(V(-1.391f,4.615f,1.617f),X);
+        w.ShelfRadio(V(-1.377f,4.393f,1.617f),X,.912f);
+
+        var blinds=O.FindObjectsOfType<TideCurtain>().Where(c=>c.name=="Roof shade switch"||c.name=="Door shade switch").ToArray();
+        if(blinds.Length!=6)throw new Exception("Window furniture "+blinds.Length);
+        foreach(var blind in blinds){
+            var tr=blind.transform;var q=tr.position;
+            float width=.094f,height=.13f,body=1;
+            if(tr.name=="Roof shade switch"){
+                if(Abs(q.x)>4){
+                    // The mullion is just 43 mm wide. Place the control on an
+                    // insulated channel, in front of the sliding fabric.
+                    int side=q.x<0?-1:1;
+                    width=.041f;height=.088f;body=.8f;
+                    w.Room("Lounge");
+                    w.SkylightTrim(side);
+                    tr.position=V((5.614f-.01125f*body)*side,1.782f,-5.9967f);
+                }else{
+                    tr.position=V(-2.756f,4.218f,3.62975f);
+                }
+            } else if(q.y<3){
+                width=.041f;height=.090f;body=.8f;
+                tr.position=V(3.2405f-.01125f*body,1.895f,-2.036f);
+            }else if(q.z<2){
+                tr.position=V(2.421f,4.581f,1.13025f);
+            }else{
+                // Both upper controls are on the apron below the window.
+                tr.position=V(-2.565f,4.218f,3.62975f);
+            }
+            tr.localScale=V(width/.104f,height/.147f,body);
+            var hit=tr.GetComponent<BoxCollider>();
+            hit.size=V(Max(.071f,width+.014f)/tr.localScale.x,(height+.016f)/tr.localScale.y,.048f/body);
+            Dirty(tr);Dirty(hit);
+        }
         w.FinishRoom();
         AssetDatabase.SaveAssets();
         EditorSceneManager.MarkSceneDirty(s);

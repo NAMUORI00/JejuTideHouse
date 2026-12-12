@@ -51,14 +51,28 @@ public static partial class TideHouse
         tea.ThrowPillow(V(.28f,1.402f,1.059f),.414f,.419f,Vector3.back,-.223f,0x527479,true);
         tea.FlatRug(V(-.15f,.7295f,-.17f),3.05f,2.90f,0xCBB494);
         tea.Commit(collection,loom,"Tea house cushions");
-        var lounge=new LinenRoom();
-        lounge.ThrowPillow(V(-2.986f,1.421f,-6.055f),.447f,.392f,Vector3.forward,-.23f,0xCB8658,true);
-        lounge.ThrowPillow(V(3.104f,1.42f,-6.054f),.459f,.411f,Vector3.forward,.16f,0xDCC89F,true);
-        lounge.ThrowPillow(V(4.628f,1.421f,-3.32f),.436f,.412f,Vector3.left,-.22f,0x7A9681,false);
-        lounge.ThrowPillow(V(-4.628f,1.42f,-5.347f),.447f,.41f,Vector3.right,.21f,0xE4C695,true);
-        lounge.FlatRug(V(0,.7245f,-4.07f),5.48f,1.434f,0xB69D7B);
-        lounge.Commit(collection,loom,"Lookout lounge cloth");
+        LookoutSet().Commit(collection,loom,"Lookout lounge cloth");
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+    }
+
+    public static void RestLoungeCushions()
+    {
+        const string name="Lookout lounge cloth";
+        var placed=GameObject.Find(name).GetComponent<MeshFilter>().sharedMesh;
+        if(AssetDatabase.GetAssetPath(placed)!=Root+"Models/"+name+".asset")throw new Exception("Lounge cloth layout");
+        LookoutSet().Build(name);
+    }
+
+    // Face the windows with the seats. Keep the reading end clear on each side.
+    static LinenRoom LookoutSet()
+    {
+        var lounge=new LinenRoom();
+        lounge.ThrowPillow(V(-2.986f,1.421f,-5.842f),.447f,.392f,Vector3.back,-.23f,0xCB8658,true);
+        lounge.ThrowPillow(V(3.104f,1.42f,-5.843f),.459f,.411f,Vector3.back,.16f,0xDCC89F,true);
+        lounge.ThrowPillow(V(4.45f,1.421f,-3.32f),.436f,.412f,Vector3.right,-.22f,0x7A9681,false);
+        lounge.ThrowPillow(V(-4.45f,1.42f,-4.812f),.447f,.41f,Vector3.left,.21f,0xE4C695,true);
+        lounge.FlatRug(V(0,.7245f,-4.07f),5.48f,1.434f,0xB69D7B);
+        return lounge;
     }
 
     sealed class LinenRoom
@@ -68,11 +82,14 @@ public static partial class TideHouse
         readonly List<Color32> thread=new List<Color32>();
         readonly List<Vector2> uv=new List<Vector2>();
         static readonly Vector3 up=Vector3.up,X=Vector3.right,Z=Vector3.forward;
-        public void Commit(Transform root,Material mat,string key){
+        public Mesh Build(string key){
             var m=new Mesh{name=key};
             m.SetVertices(p);m.SetUVs(0,uv);m.SetColors(thread);m.SetTriangles(index,0);
             m.RecalculateNormals();m.RecalculateTangents();m.RecalculateBounds();
-            IslandDrive.Model(key,root,IslandDrive.Save(m,Root+"Models/"+key+".asset"),mat);
+            return IslandDrive.Save(m,Root+"Models/"+key+".asset");
+        }
+        public void Commit(Transform root,Material mat,string key){
+            IslandDrive.Model(key,root,Build(key),mat);
         }
         void PanelGrid(int nx,int ny,int kind,uint tint,Func<float,float,Vector3> shape,bool reverse=false){
             int start=p.Count;

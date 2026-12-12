@@ -1,4 +1,5 @@
 using UdonSharp;
+using VRC.Udon.Common;
 using UnityEngine;
 using UnityEngine.UI;
 using VRC.SDKBase;
@@ -30,6 +31,85 @@ public class TideLocalViews : UdonSharpBehaviour
     [Header("Local switches and dials")]
     public HarbourSwitch[] fittings;
 
+    // The amber room pilot means "at least one lamp here is on". One
+    // press darkens a partially lit room. A second press restores it all.
+    public int[] roomCircuits;
+    private bool IsRoomLit(int mask)
+    {
+        for (int n=0; n<cabinLamps.Length; n++)
+            if ((mask & (1 << n))!=0 && cabinLamps[n]!=null && cabinLamps[n].gameObject.activeSelf) return true;
+        return false;
+    }
+    private void RefreshRoomPilots()
+    {
+        if (roomCircuits==null || cabinLamps==null) return;
+        for (int i=0; i<roomCircuits.Length; i++)
+            Seat(22+i,IsRoomLit(roomCircuits[i]),0);
+    }
+
+    private void SwitchRoom(int slot)
+    {
+        if (roomCircuits==null || slot<0 || slot>=roomCircuits.Length || cabinLamps==null) return;
+        int mask=roomCircuits[slot];
+        if (mask==0) return;
+        bool light=!IsRoomLit(mask);
+        if (switchClick!=null && !switchClick.mute) switchClick.Play();
+        for(int n=0;n<cabinLamps.Length;n++) {
+            if ((mask & (1 << n))==0 || cabinLamps[n]==null) continue;
+            cabinLamps[n].gameObject.SetActive(light);
+            ShowLamp(n,light);
+        }
+        RefreshRoomPilots();
+    }
+
+    // A deliberate squeeze beside the face works on a VR controller.
+    // No passive touch, hand polling, extra pickup, or distant grab.
+    private float lastGrip=-1f, lastPoint=-1f;
+    private bool byHand;
+    private HarbourSwitch NearKey(Vector3 point,Vector3 eye,bool fingertip)
+    {
+        if (fittings==null) return null;
+        float best=100f;
+        HarbourSwitch result=null;
+        for (int j=0;j<fittings.Length;j++){
+            HarbourSwitch key=fittings[j];
+            if (key==null) continue;
+            Transform frame=key.transform;
+            Vector3 face=frame.position;
+            if ((point-face).sqrMagnitude>.029f || Vector3.Dot(eye-face,frame.forward)<.008f) continue;
+            Vector3 p=frame.InverseTransformPoint(point);
+            float depth=p.z-(key.rotary?.029f:.009f)*key.cap.localScale.x;
+            if (depth<-.014f || depth>(fingertip?.042f:.106f)) continue;
+            float reach=Mathf.Clamp((key.rotary?.038f:.043f)*key.cap.localScale.x,.024f,.045f);
+            float v=p.x*p.x+p.y*p.y*(key.rotary ? 1f:.78f);
+            if (v>reach*reach) continue;
+            float cost=v+depth*depth*.25f;
+            if (cost>=best || !key.GetComponent<BoxCollider>().enabled) continue;
+            best=cost; result=key;
+        }
+        return result;
+    }
+    public override void InputGrab(bool pressed, UdonInputEventArgs args)
+    {
+        if (!pressed || Time.unscaledTime-lastPoint<.16f || Time.unscaledTime-lastGrip<.16f) return;
+        VRCPlayerApi me=Networking.LocalPlayer;
+        if (!Utilities.IsValid(me) || !me.IsUserInVR()) return;
+        bool left=args.handType==HandType.LEFT;
+        if (Utilities.IsValid(me.GetPickupInHand(left?VRC_Pickup.PickupHand.Left:VRC_Pickup.PickupHand.Right))) return;
+        Vector3 hand=me.GetTrackingData(left?VRCPlayerApi.TrackingDataType.LeftHand:VRCPlayerApi.TrackingDataType.RightHand).position;
+        Vector3 eye=me.GetTrackingData(VRCPlayerApi.TrackingDataType.Head).position;
+        Vector3 tip=me.GetBonePosition(left?HumanBodyBones.LeftIndexDistal:HumanBodyBones.RightIndexDistal);
+        HarbourSwitch hit=null;
+        if(tip!=Vector3.zero && (tip-hand).sqrMagnitude<.0484f)
+            hit=NearKey(tip,eye,true);
+        if (hit==null) hit=NearKey(hand,eye,false);
+        if (hit==null) return;
+        lastGrip=Time.unscaledTime;
+        byHand=true;
+        hit.Interact();
+        byHand=false;
+    }
+
     private void Seat(int circuit, bool lit, int step)
     {
         if (fittings == null) return;
@@ -42,7 +122,10 @@ public class TideLocalViews : UdonSharpBehaviour
 
     public void TurnFitting(int number, Vector3 point)
     {
+        if (!byHand && Time.unscaledTime-lastGrip<.16f) return;
+        lastPoint=Time.unscaledTime;
         if (switchClick!=null) switchClick.transform.position=point;
+        if (number>=22) { SwitchRoom(number-22); return; }
 
         if (number>=0 && number<8) { SwitchLamp(number); return; }
         if (number==17) ToggleCabinMusic();
@@ -61,6 +144,7 @@ public class TideLocalViews : UdonSharpBehaviour
         if(cabinLamps != null)
             for(int n=0; n<cabinLamps.Length; n++)
                 if(cabinLamps[n] != null) ShowLamp(n, cabinLamps[n].gameObject.activeSelf);
+        RefreshRoomPilots();
         ApplyAudio();
         _CheckPosition();
     }
@@ -135,6 +219,7 @@ public class TideLocalViews : UdonSharpBehaviour
         if(switchClick!=null && !switchClick.mute)switchClick.Play();
         lamp.SetActive(on);
         ShowLamp(index,on);
+        RefreshRoomPilots();
     }
 
     private void ShowLamp(int index, bool lit)

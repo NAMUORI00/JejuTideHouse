@@ -75,13 +75,48 @@ public static class TidePlayCheck
         var lamps=views.cabinLamps;
         var contacts=views.fittings.OrderBy(k=>k.transform.position.y).ToArray();
         Demand(!GameObject.Find("Tide light panels") && views.cabinState.Length==0 &&
-            views.soundReadouts.Length==0 && contacts.Length>=12,"Retired panels");
+            views.soundReadouts.Length==0 && contacts.Length==18,"Retired panels");
         Demand(lamps.Length==8 && views.cabinDiffusers.Length==8,"Lamp addresses");
         foreach(var k in contacts){
              var key=UdonSharpEditorUtility.GetBackingUdonBehaviour(k);
              var box=k.GetComponent<BoxCollider>();
              Demand(k.room==views && key && !key.DisableInteractive && key.proximity>=2.4f &&
                  box && box.isTrigger && box.enabled && k.cap && k.enamel,"Key "+k.name);
+        }
+        if(!restore){
+            int[][] rooms={new[]{0,1},new[]{2,3},new[]{6,7}};
+            Demand(views.roomCircuits.Length==rooms.Length,"Cabin bank count");
+            void Tap(int id,bool upstairs=false){
+                var tap=upstairs?contacts.Last(k=>k.circuit==id):contacts.First(k=>k.circuit==id);
+                UdonSharpEditorUtility.GetBackingUdonBehaviour(tap).Interact();
+                Demand(views.switchClick.isPlaying && Vector3.Distance(views.switchClick.transform.position,tap.transform.position)<.001f,"Local click "+id);
+            }
+            void State(int id,bool lit){
+                foreach(var k in contacts.Where(c=>c.circuit==id)){
+                    var u=UdonSharpEditorUtility.GetBackingUdonBehaviour(k);
+                    Demand((bool)u.GetProgramVariable("isOn")==lit && k.enamel.sharedMaterial==(lit?k.live:k.idle),"Pilot "+k.name);
+                }
+            }
+            void InspectBank(int off){
+                for(int j=0;j<8;++j){
+                    bool on=(off&(1<<j))==0;
+                    Demand(lamps[j].gameObject.activeSelf==on,"Changed other circuit "+j);
+                    Demand((views.cabinDiffusers[j].GetColor("_EmissionColor").r>.1f)==on,"Lit material "+j);
+                    State(j,on);
+                }
+                for(int j=0;j<rooms.Length;++j)State(22+j,(off&views.roomCircuits[j])!=views.roomCircuits[j]);
+            }
+            for(int g=0;g<rooms.Length;g++){
+                int id=22+g,mask=rooms[g].Sum(i=>1<<i),alone=1<<4;
+                Demand(views.roomCircuits[g]==mask && contacts.Count(c=>c.circuit==id)==(id==24?2:1),"Cabin bank "+id);
+                Tap(4);Tap(rooms[g][0]);InspectBank(alone|(1<<rooms[g][0]));
+                Tap(id);InspectBank(alone|mask);
+                Tap(id,true);InspectBank(alone);
+                Tap(id,true);InspectBank(alone|mask);
+                Tap(rooms[g][1]);InspectBank(alone|(1<<rooms[g][0]));
+                Tap(id);InspectBank(alone|mask);Tap(id);Tap(4);InspectBank(0);
+            }
+            Debug.Log("TIDE_ROOMS_OK 3 groups, 4 master switches and 8 isolated lamps");
         }
         for(int i=0;i<8;i++){
              var group=contacts.Where(k=>k.circuit==i).ToArray();
