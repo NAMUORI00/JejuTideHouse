@@ -39,13 +39,13 @@ Shader "Tide House/Woven cloth"
             half yarn=0;
             half3 flax=half3(.716,.625,.441);
             if(kind==1){
-                // Hand-tacked navy. Fine stitches blend away at distance.
-                float2 cell=frac(uv*float2(9,7));
-                float quilt=min(abs(cell.x-.5),abs(cell.y-.5));
+                // Baffles in the sea-glass duvet. Fine stitches blend away at distance.
+                float2 cell=abs(frac((uv+float2(.0038*sin(uv.y*14+uv.x*7),.0067*cos(uv.x*11+uv.y*4.3)))*float2(6,5)+.5)-.5);
+                float quilt=min(cell.x,cell.y);
                 half seam=band(quilt,.017,aa*8);
                 half box=band(hem-.023,.003,aa);
                 yarn=box*.54+seam*nearFade*.26;
-                thread*=1-.118*seam;
+                thread*=1-.105*seam;
                 thread=lerp(thread,flax,.27*yarn);
             }else if(kind==2){
                 // An indigo and ochre runner across the foot of the bed.
@@ -76,6 +76,19 @@ Shader "Tide House/Woven cloth"
                 thread*=.91+.19*relief.r;
                 thread=lerp(thread,half3(.068,.128,.157),.84*binding+.39*sprig);
                 yarn=binding;
+            }else if(kind==7){
+                // Wide ribs with a two-colour herringbone border. Attenuate
+                // the smallest loops before they become subpixel in a headset.
+                float rib=uv.x*23.0+.093*sin(uv.y*17);
+                float dx=clamp(fwidth(rib),.001,1);
+                half soft=1-smoothstep(.18,.65,dx);
+                half braid=abs(frac(rib)-.5);
+                half cable=band(braid-.383,.078,dx)*soft;
+                half bead=cos(uv.y*185+braid*11)*soft*nearFade;
+                half stripe=band(edge.y-.117,.028,aa)+band(edge.y-.174,.008,aa);
+                thread*=1-.136*cable+.041*bead;
+                thread=lerp(thread,half3(.19,.104,.058),.612*stripe);
+                yarn=cable+.27*stripe;
             }else if(kind==6){
                 // Original woven panel. The horizon, island and beacon match the view from the deck.
                 float u=uv.x,y=uv.y;
@@ -102,21 +115,25 @@ Shader "Tide House/Woven cloth"
                 thread=lerp(flax,art,smoothstep(.075,.078,mat));
                 yarn=.12;
             }
-            half rim=pow(1-abs(dot(n,v)),3);
+            half rim=pow(saturate(1-abs(dot(n,v))),2.35);
             float warp=tex2D(_MainTex,weave*3.54).g;
-            half3 cloth=thread*(.16+.84*nap)*(1-.23*nearFade+.41*warp*nearFade)*(1-.48*contact);
-            o.Albedo=cloth*(.98+.065*rim);
-            half3 napN=UnpackScaleNormal(tex2D(_ThreadNormal,weave*1.65),.19*nearFade);
+            // High loops pick up soft amber light. Both samples have mipmaps,
+            // and fine contrast is confined to hand's reach.
+            half raisedNap=lerp(.49,relief.g+.47,nearFade);
+            half napEdge=kind==6?0:rim*(.042+.061*raisedNap);
+            half3 cloth=thread*(.12+.88*nap)*(1-.284*nearFade+.541*warp*nearFade)*(1-.425*contact);
+            cloth+=sqrt(max(.0,thread))*(.014+napEdge)*half3(1,.86,.691);
+            o.Albedo=cloth*(1.023+.17*rim);
+            half3 napN=UnpackScaleNormal(tex2D(_ThreadNormal,weave*1.65),.235*nearFade);
             napN.xy+=relief.ba*(.14+.035*yarn)*nearFade;
             o.Normal=normalize(napN);
             o.Metallic=0;
             o.Smoothness=.097+.04*yarn;
             o.Occlusion=1-.53*contact;
-            o.Emission=cloth*half3(.018,.023,.029)*(kind==6?1.91:.81);
+            o.Emission=cloth*(kind==6?half3(.034,.044,.055):half3(.048,.037,.028)*(1+.64*rim));
             o.Alpha=1;
         }
         ENDCG
     }
     Fallback "Diffuse"
 }
-

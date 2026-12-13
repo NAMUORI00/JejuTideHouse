@@ -88,7 +88,7 @@ Material:
     - _Woven: 1
     - _ZWrite: 1
     m_Colors:
-    - _Balance: {r: 1.35, g: 1.41, b: 1.39, a: 0.08}
+    - _Balance: {r: 1.64, g: 1.47, b: 1.21, a: 0.072}
     - _Color: {r: 0.89411765, g: 0.8235294, b: 0.70980394, a: 1}
     - _EmissionColor: {r: 0, g: 0, b: 0, a: 1}
     - _Finish: {r: 0.255, g: 0.39, b: 0.014, a: 0.029}
