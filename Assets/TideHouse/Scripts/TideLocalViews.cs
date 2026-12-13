@@ -44,6 +44,17 @@ public class TideLocalViews : UdonSharpBehaviour
     public HarbourSwitch[] fittings;
 
     public Light deckLantern;
+    public Light portWork;
+    public Light starWork;
+    public Material serviceEnamel;
+    private void SetServiceLight(int id,bool lit)
+    {
+        Light lamp=id==23 ? portWork : starWork;
+        if(lamp==null)return;
+        lamp.gameObject.SetActive(lit);
+        if(serviceEnamel!=null) serviceEnamel.SetFloat(id==23 ? "_PortWork" : "_StarWork",lit ? 1f : 0f);
+        Seat(id,lit,0);
+    }
     public Material roofGlass;
     public Material lowLights;
     public Color lowColour;
@@ -169,6 +180,14 @@ public class TideLocalViews : UdonSharpBehaviour
             return;
         }
         if (number==20) { RoofKey(); return; }
+        if (number==23 || number==24)
+        {
+            Light work=number==23 ? portWork : starWork;
+            if(work==null)return;
+            SetServiceLight(number,!work.gameObject.activeSelf);
+            if(switchClick!=null && !switchClick.mute)switchClick.Play();
+            return;
+        }
         if (number>=22) { ToggleHouse(); return; }
 
         if (number>=0 && number<8) { ToggleHouse(); return; }
@@ -189,6 +208,8 @@ public class TideLocalViews : UdonSharpBehaviour
         Seat(20,false,0);
         if(roofGlass!=null)roofGlass.SetFloat("_Shade",0f);
         if (deckLantern!=null) Seat(21,deckLantern.gameObject.activeSelf,0);
+        if(portWork!=null)SetServiceLight(23,portWork.gameObject.activeSelf);
+        if(starWork!=null)SetServiceLight(24,starWork.gameObject.activeSelf);
         ApplyAudio();
         _CheckPosition();
     }
