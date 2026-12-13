@@ -32,6 +32,15 @@ Shader "Tide House/Submerged surface"
             float _Wetness, _Night, _RainIntensity, _SnowAmount, _SurfaceSnow;
             float4 _CrownGust, _SkyTint;
 
+            // JejuSeaDetail also declares the spray functions used by the top face.
+            float hash21(float2 p)
+            {
+                p = frac(p * float2(123.34, 456.21));
+                p += dot(p, p + 45.32);
+                return frac(p.x * p.y);
+            }
+            #include "Assets/JejuCozyLoft/Shaders/JejuSeaDetail.cginc"
+
             struct InData { float4 vertex : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct OutData { float4 pos : SV_POSITION; float3 p : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
 
@@ -40,12 +49,12 @@ Shader "Tide House/Submerged surface"
                 UNITY_SETUP_INSTANCE_ID(v);
                 OutData o;
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                float3 p = mul(unity_ObjectToWorld,v.vertex).xyz;
-                // Match the displacement of the air-facing sea exactly.
-                float t = _Time.y*(.75+_Wetness*.55);
-                p.y += sin(p.z*.28-t*1.15+p.x*.06)*.10 + cos(p.x*.14+p.z*.18-t*.85)*.07;
-                o.p = p;
-                o.pos = mul(UNITY_MATRIX_VP,float4(p,1));
+                // Both sides of the shared mesh must use the same phase even
+                // during a squall. Wetness changes amplitude, never clock speed.
+                float4 wp = mul(unity_ObjectToWorld, v.vertex);
+                wp.y += SeaSwell(wp.xz, _Time.y);
+                o.p = wp.xyz;
+                o.pos = mul(UNITY_MATRIX_VP, wp);
                 return o;
             }
 
