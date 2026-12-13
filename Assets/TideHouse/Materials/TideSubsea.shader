@@ -28,6 +28,7 @@ Shader "Tide House/Subsea"
         #include "Lighting.cginc"
         #include "MarineDaylight.cginc"
         #include "ReefCurrent.cginc"
+        #include "TideSandlight.cginc"
         float _Seabed;float4 _DiverHead;
         sampler2D _Gravel,_GravelBump,_Lava,_LavaBump,_Coralline,_KelpBlade;
         half4 _Tint;float _Backdrop,_Fish,_Night,_Kelp,_Guide;
@@ -324,6 +325,9 @@ Shader "Tide House/Subsea"
                 float lace=MoonLace(plane,drift);
                 float3 wash=half3(.017,.063,.101)*(.06+1.013*lace);
                 float sandBoost=lerp(.62,1,_Seabed);
+                UNITY_BRANCH if(_Seabed>.5){
+                    col+=_Night*SandLine(i.w,i.n,lace,ReefAngle(_CoastClockOffset))*(1-.29*_ReefCurrent);
+                }
                 // Teal transmitted light with pockets of reflected violet under ledges.
                 float pigment=.5+.5*cos(.67*i.w.x+.72*i.w.z+drift.y);
                 float3 fill=lerp(half3(.001,.005,.009),half3(.007,.002,.012),pigment);

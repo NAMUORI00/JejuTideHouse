@@ -71,6 +71,11 @@ Shader "Tide House/Living Reef"
                     c+=_Night*float3(.028,.098,.125)*rim*(.45+.55*pulse);
                     float bell=smoothstep(.0,.31,i.uv.y);
                     c+=_Night*lerp(half3(.052,.021,.094),half3(.028,.124,.131),bell)*(.4+.6*rim)*pulse;
+                    float tide=.5+.5*sin(6.283*i.uv.y+.63*i.w.x+.42*i.w.z+_MarinePhase*.19635);
+                    half3 opal=lerp(half3(.44,.13,.50),half3(.025,.42,.46),tide);
+                    float fringe=smoothstep(.46,1,i.uv.y);
+                    float trim=.43+.48*sin(3.7*i.w.y-2.8*i.w.x+_MarinePhase*.19635);
+                    c=lerp(c,c*(.67+opal)+opal*(.36*rim+.33*spokes+.26*fringe*trim),_Night);
                     alpha=saturate(.09+.41*rim+.32*i.color.a+.11*spokes);
                 }else{
                     c*=lerp(.40+.45*rim,.125+.90*i.color.a*pulse+.29*rim,_Night);
@@ -88,7 +93,7 @@ Shader "Tide House/Living Reef"
                     }
                 }
                 float d=length(i.w-_WorldSpaceCameraPos);
-                return half4(lerp(ReefWaterTint(_Night,_CoastSun.w),TideReefColor(c,_Night),ReefTransmission(d)),alpha*lerp(1,smoothstep(2.4,4.2,ReefViewerDistance(i.w,_DiverHead)),_Jelly));
+                return half4(lerp(ReefWaterTint(_Night,_CoastSun.w),TideReefColor(c,_Night),ReefTransmission(d)),alpha*lerp(1,smoothstep(1.83,3.68,ReefViewerDistance(i.w,_DiverHead)),_Jelly));
             }
             ENDCG
         }

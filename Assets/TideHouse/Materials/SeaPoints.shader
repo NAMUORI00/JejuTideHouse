@@ -27,7 +27,7 @@ Shader "Tide House/Sea Points"
                 }
                 float4 eye=mul(UNITY_MATRIX_V,float4(w,1));
                 float loose=(_Fleet<.5 && v.attachment.x<0)?1:0;
-                float radius=v.data.x*(1+.17*loose);
+                float radius=v.data.x*(1+.40*loose);
                 // Advance only the marked shore lenses, along each eye ray.
                 // A fixed world-space offset would move the halo beside its housing.
                 if(_Fleet>.5 && v.attachment.y>.001){
@@ -44,9 +44,13 @@ Shader "Tide House/Sea Points"
                     float close=1-smoothstep(11,51,length(eye.xyz));
                     strength*=lerp(.91,.36,close);
                 }
-                if(_Fleet<.5)strength*=smoothstep(2.6,5.6,ReefViewerDistance(w,float4(0,0,0,0)))*(.83+.18*loose);
+                if(_Fleet<.5){
+                    strength*=smoothstep(1.71,4.06,ReefViewerDistance(w,float4(0,0,0,0)))*(.89+.21*loose);
+                    float cool=.5+.5*sin(seed*7.89);
+                    v.color.rgb=lerp(v.color.rgb,lerp(float3(.51,.24,.92),float3(.06,.83,.90),cool),loose*.41);
+                }
                 o.tint=float4(v.color.rgb*strength,1);return o;}
-            half4 frag(Out i):SV_Target {float r2=dot(i.uv,i.uv);return half4(i.tint.rgb*(exp(-r2*76)+.20*exp(-r2*9))*(1-smoothstep(.64,1,r2)),1);}
+            half4 frag(Out i):SV_Target {float r2=dot(i.uv,i.uv);return half4(i.tint.rgb*(exp(-r2*76)+.20*exp(-r2*9)+.055*(1-saturate(_Fleet))*exp(-r2*4.8))*(1-smoothstep(.64,1,r2)),1);}
             ENDCG
         }
     }
