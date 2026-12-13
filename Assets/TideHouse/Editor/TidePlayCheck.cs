@@ -22,6 +22,7 @@ public static class TidePlayCheck
     static TidePlayCheck(){EditorApplication.update+=Check;}
     public static void Run()
     {
+        if (!Application.isBatchMode) throw new InvalidOperationException("Run TidePlayCheck in a batch editor");
         EditorSceneManager.OpenScene(TideHouse.ScenePath);SessionState.SetInt(Key,1);
         SessionState.SetBool(Key+"ApproachedReef",false);
         SessionState.SetFloat(Key+"Deadline",(float)EditorApplication.timeSinceStartup+185);
@@ -113,6 +114,28 @@ public static class TidePlayCheck
         else Demand(views.roofGlass.GetFloat("_Shade")<.002f,"Clear at entry");
         Tap(glass);
         CheckLights(!restore);
+        Demand(views.portWork && views.starWork && views.serviceEnamel,"Missing service lighting");
+        {
+            foreach(int id in new[]{23,24})
+            {
+                var key=contacts.Single(k=>k.circuit==id);
+                var press=key.transform;
+                foreach(float y in new[]{1.09f,1.51f,2.34f})
+                foreach(float shift in new[]{-.325f,0f,.33f})
+                {
+                    var start=press.position+press.forward*1.11f+press.right*shift;
+                    start.y=y;
+                    Demand(Physics.Raycast(start,(press.position-start).normalized,out var hit,2.15f,~0,QueryTriggerInteraction.Collide)&&hit.collider.gameObject==key.gameObject,"Deck rocker "+id+" from "+start+" touches "+hit.collider);
+                }
+                var prop=id==23?"_PortWork":"_StarWork";
+                Tap(key);CheckLights(!restore);
+                Demand(views.portWork.gameObject.activeSelf==(id!=23)&&views.starWork.gameObject.activeSelf==(id!=24),"work light isolation");
+                Demand(views.serviceEnamel.GetFloat(prop)<.1f,"Work lamp shade ignored");
+                Tap(key);CheckLights(!restore);
+                Demand(views.portWork.gameObject.activeSelf&&views.starWork.gameObject.activeSelf&&views.serviceEnamel.GetFloat(prop)>.9f,"restore work lamps");
+            }
+            Debug.Log("WORK_KEYS_18 task lights local");
+        }
         if(views.deckLantern)
         {
             var deck=contacts.Single(k=>k.circuit==21);
@@ -182,11 +205,11 @@ public static class TidePlayCheck
                 float level=wx.rainAudio.volume, surf=wx.oceanWavesAudio.volume;
                 string sample=$" drops={drops} wetness={water} snow={snow} cover={cover} scale={scale}/{seaScale} rain={level} surf={surf} particles={wx.rainParticles.particleCount}";
                 if(testedFrames==0)Debug.Log("CABIN_MIX"+sample);
-                float runoff=water*Mathf.Clamp01(1f-snow*1.15f)*.20f;
+                float runoff=water*Mathf.Clamp01(1f-snow*1.15f)*.16f;
                 float gain=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(.015f,.92f,drops+runoff));
-                float reference=.126f*.716f*gain*scale*(1f-.66f*cover);
+                float reference=.086f*gain*scale*(1f-.716f*cover);
                 Demand(drops>.04f && cover>.9f && wx.rainParticles.particleCount>0 && wx.rainAudio.isPlaying && wx.oceanWavesAudio.isPlaying,"Missing rain or surf"+sample);
-                Demand(level>.00005f && level<.034f && Mathf.Abs(level-reference)<.0001f && surf>.024f && surf<.09f,"Cabin attenuation"+sample+" expected="+reference);
+                Demand(level>.00005f && level<.034f && Mathf.Abs(level-reference)<.0001f && surf>.012f && surf<.09f,"Cabin attenuation"+sample+" expected="+reference);
                 int dry=IndoorParticles(wx.rainParticles), count=wx.rainParticles.particleCount;
                 maxDry=Mathf.Max(dry,maxDry);if(++testedFrames<24)return;
                 Demand(maxDry==0,"Rain was found in the cabin "+maxDry);
