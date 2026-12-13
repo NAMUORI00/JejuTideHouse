@@ -32,10 +32,70 @@ Shader "Tide House/Subsea"
         sampler2D _Gravel,_GravelBump,_Lava,_LavaBump,_Coralline,_KelpBlade;
         half4 _Tint;float _Backdrop,_Fish,_Night,_Kelp,_Guide;
         struct MeshIn {float4 vertex:POSITION;float3 normal:NORMAL;float4 color:COLOR;float2 body:TEXCOORD0;float4 individual:TEXCOORD1;float2 route:TEXCOORD2;UNITY_VERTEX_INPUT_INSTANCE_ID};
-        struct P {float4 pos:SV_POSITION;float3 w:TEXCOORD0;float3 n:TEXCOORD1;float4 color:COLOR;float2 body:TEXCOORD2;float3 localBody:TEXCOORD3;float visibility:TEXCOORD4;float species:TEXCOORD5;float3 eye:TEXCOORD6;UNITY_VERTEX_OUTPUT_STEREO};
+        struct P {float4 pos:SV_POSITION;float3 w:TEXCOORD0;float3 n:TEXCOORD1;float4 color:COLOR;float2 body:TEXCOORD2;float species:TEXCOORD3;float3 eye:TEXCOORD4;UNITY_VERTEX_OUTPUT_STEREO};
+        // Wide markings survive mip scale without crawling. Values are
+        // scene-linear: no dependence on a bloom stack or eye-specific UV.
+        half3 lacquer(float4 uv,float kind,float sheen,float up,float fleck)
+        {
+            float part=uv.w*8;
+            float x=uv.x,y=uv.y;
+            float2 footprint=fwidth(uv.xy);
+            float ink=1-smoothstep(.032,.18,footprint.x+footprint.y);
+            float warm=1-step(1.5,kind),amethyst=step(2.5,kind);
+            half3 dark=lerp(half3(.009,.026,.071),half3(.018,.017,.071),warm);
+            half3 silk=lerp(half3(.017,.292,.251),half3(.025,.195,.377),warm);
+            half3 light=lerp(half3(.085,.454,.61),half3(.06,.426,.681),warm);
+            half3 spice=lerp(half3(.353,.22,.053),half3(.651,.14,.019),warm);
+            silk=lerp(silk,half3(.204,.056,.263),amethyst);
+            light=lerp(light,half3(.522,.285,.49),amethyst);
+            spice=lerp(spice,half3(.536,.19,.153),amethyst);
+            if(part>3.5){
+                float iris=length(uv.xy-.5);
+                half3 lens=lerp(dark*.42,half3(.55,.348,.085),smoothstep(.23,.32,iris));
+                lens=lerp(lens,dark,smoothstep(.38,.48,iris));
+                lens+=half3(.56,.65,.61)*(1-smoothstep(.048,.125,length(uv.xy-float2(.659,.66))));
+                return lerp(dark,lens,1-smoothstep(.24,.74,footprint.x));
+            }
+            if(part>.5){
+                float bar=sin(x*40.55+.74*sin(5*y));
+                float trim=smoothstep(.72,.96,y);
+                float quill=.25+.75*(.54+.46*bar)*uv.z;
+                half3 fin=lerp(lerp(dark,spice,.39),silk,smoothstep(.12,.83,y));
+                fin*=.64+.36*lerp(.48,quill,ink);
+                fin+=light*(.78*trim+.30*smoothstep(.52,.98,bar)*ink*uv.z);
+                fin+=spice*(.29+.48*ink)*(1-smoothstep(.04,.13,abs(y-.65-.06*sin(x*9))));
+                return fin*(part>2.5?.71:1);
+            }
+            float bend=.12*sin(x*12)+.039*cos(x*23);
+            float wave=sin(x*17+.72*sin(y*8)+sin(x*7-y*14));
+            float streak=abs(y-.52+.11*wave+bend);
+            float medial=1-smoothstep(.014,.063+footprint.y*.31,streak);
+            float gill=abs(x-.74-.053*sin(.26+y*2.63));
+            float height=.34+.46*(1-abs(y-.47))+.18*sheen;
+            float swirl=.55*sin(y*13.2+2.24*cos(x*9.51)+wave)+.43*cos(y*5.46-x*22+1.23*wave);
+            float seal=smoothstep(-.36,.39,swirl);
+            float ribbon=smoothstep(.025,.92,.5+.5*cos(x*31+bend*15+sin(y*3.9)));
+            float scale=lerp(ribbon,seal,warm);
+            half3 c=lerp(dark,silk,.48*height+.48*scale);
+            c=lerp(c,spice,(.6+.28*warm)*(1-scale)*smoothstep(.08,.78,height));
+            c=lerp(c,light,(.07+.73*medial)*(.61+.39*ink));
+            c+=.26*light*(1-smoothstep(.052,.26,abs(swirl)))*ink;
+            c+=half3(.06,.076,.084)*(1-smoothstep(.06,.34,y));
+            c*=1-.73*smoothstep(.81,1,y);
+            c*=1-.71*ink*(1-smoothstep(.007,.024,gill));
+            float2 diamonds=uv.xy*float2(15,6);
+            diamonds.x+=.5*floor(diamonds.y);
+            float dots=1-smoothstep(.037,.209,length(frac(diamonds)-.5));
+            c+=light*(ink*dots*.45*smoothstep(.53,.82,y));
+            c+=half3(.035,.069,.077)*(sheen+fleck*.35);
+            float lip=abs(y-.41-.185*(1-x));
+            c*=1-.82*smoothstep(.878,.984,x)*(1-smoothstep(.014,.045+footprint.y*.41,lip));
+            c+=light*.20*sheen*ink*pow(saturate(swirl+.19),3);
+            return c*(.56+.39*saturate(.54+up*.56)+.205*fleck);
+        }
         P vert(MeshIn v){P o;UNITY_SETUP_INSTANCE_ID(v);UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
             float a=ReefAngle(_CoastClockOffset);
-            o.localBody=v.vertex.xyz-v.individual.xyz;o.visibility=1;o.species=0;o.eye=_WorldSpaceCameraPos;
+            o.species=0;o.eye=_WorldSpaceCameraPos;
             float3 fishCenter=v.individual.xyz;
             if(_Fish>.5){
                 float seed=v.individual.w;
@@ -45,20 +105,36 @@ Shader "Tide House/Subsea"
                 float flex=saturate((.075-v.body.x)/.27);
                 float tail=(.047+.014*_ReefCurrent)*flex*flex*sin((94+floor(seed)*2)*a+seed*3.3+v.body.x*12);
                 body.z+=tail;
+                float2 slip=float2(.058*sin(3*a+seed),.058*cos(4*a+seed));
+                float bob=.042*sin(4*a+seed*.83);
+                if(v.route.y>.5){
+                    // Skinny fold along the rail of a lobe, opposed pectoral strokes.
+                    float fan=saturate(1-abs(v.color.a*8-3));
+                    float flutter=v.color.y*sin(42*a+seed+v.color.x*1.163);
+                    body.y+=.014*fan*flutter;
+                    body.z+=.019*fan*flutter*sign(body.z);
+                    o.species=v.route.y;
+                }
                 float2 rotated=float2(heading.x*body.x-heading.y*body.z,heading.y*body.x+heading.x*body.z);
-                v.vertex.xz=v.individual.xz+rotated+float2(.13*sin(3*a+seed),.13*cos(4*a+seed));
-                v.vertex.y+=.072*sin(4*a+seed*.83);
+                v.vertex.xz=v.individual.xz+rotated+slip;
+                v.vertex.y=v.individual.y+body.y+bob;
+                fishCenter+=float3(slip.x,bob,slip.y);
                 v.normal.xz=float2(heading.x*v.normal.x-heading.y*v.normal.z,heading.y*v.normal.x+heading.x*v.normal.z);
                 if(v.route.x>.5){
                     float2 anchor=mul(unity_ObjectToWorld,float4(0,0,0,1)).xz;
                     float loop=2*a+dot(anchor,float2(.24,.41));
-                    float2 drift=float2(1.94*sin(loop),.89*cos(loop));
-                    float2 forward=normalize(float2(1.94*cos(loop),-.89*sin(loop)));
+                    float2 radius=v.route.x>1.5?float2(1.38,.82):float2(1.94,.89);
+                    // Swim along nested ellipses so even the inside fish
+                    // keeps moving forwards around the tightest bend.
+                    loop+=fishCenter.x/(.73*radius.x);
+                    radius+=float2(.66,.73)*fishCenter.z;
+                    float2 drift=radius*float2(sin(loop),cos(loop));
+                    float2 forward=normalize(radius*float2(cos(loop),-sin(loop)));
                     float2 side=float2(-forward.y,forward.x);
-                    v.vertex.xz=drift+v.vertex.x*forward+v.vertex.z*side;
-                    fishCenter.xz=drift+fishCenter.x*forward+fishCenter.z*side;
+                    v.vertex.xz=drift+rotated.x*forward+rotated.y*side;
+                    fishCenter.xz=drift;
                     v.normal.xz=v.normal.x*forward+v.normal.z*side;
-                    float lift=.16*sin(2*loop);
+                    float lift=(v.route.x>1.5?.12:.16)*sin(2*loop);
                     v.vertex.y+=lift;fishCenter.y+=lift;
                 }
             }
@@ -70,8 +146,24 @@ Shader "Tide House/Subsea"
                 o.w.xz+=surge;
                 float3 center=mul(unity_ObjectToWorld,float4(fishCenter,1)).xyz;
                 center.xz+=surge;
-                float range=ReefViewerDistance(center,_DiverHead);
-                o.visibility=smoothstep(1.55,2.65,range);
+                // Turn the whole animal away from the diver, including its
+                // fins. Shared head data keeps a coherent silhouette in both
+                // eyes. The last few centimetres contract into the pivot.
+                float3 viewer=_WorldSpaceCameraPos.xyz;
+                #if defined(USING_STEREO_MATRICES)
+                    viewer=(unity_StereoWorldSpaceCameraPos[0]+unity_StereoWorldSpaceCameraPos[1])*.5;
+                #endif
+                viewer=lerp(viewer,_DiverHead.xyz,_DiverHead.w);
+                float3 delta=center-viewer;
+                float d=length(delta);
+                float3 away=delta/max(.09,d);
+                float dive=1-smoothstep(.09,1.82,d);
+                float2 turnOut=float2(away.z,-away.x);
+                float3 escape=float3(away.x,.42*away.y,away.z)*(.94*dive);
+                escape.xz+=turnOut*(.39*dive);
+                escape.y=clamp(escape.y,-.31,max(0,-.48-center.y));
+                float k=smoothstep(.035,.40,ReefViewerDistance(center,_DiverHead));
+                o.w=center+escape+(o.w-center)*k;
             }
             if(_Kelp>.5){
                 o.species=v.individual.w;
@@ -155,25 +247,26 @@ Shader "Tide House/Subsea"
             }
             if(_Fish>.5){
                 float3 n=i.n*rsqrt(max(.0001,dot(i.n,i.n)));
-                // Body-space stipple is fixed to each fish in both eyes. The full fish vanishes
-                // before even the nose or tail can enter the personal space around the head.
-                if(i.visibility<.999){
-                    float3 cell=floor(i.localBody*135);
-                    float noise=frac(dot(frac(cell*.1031),frac(cell.yzx*.11369)+19.19));
-                    clip(i.visibility-.001-noise*.998);
-                }
                 float sheen=pow(saturate(1-abs(dot(normalize(i.eye-i.w),n))),3);
                 float stripe=(1-smoothstep(.045,.23,abs(i.body.y-.02)))*smoothstep(-.17,-.09,i.body.x)*(1-smoothstep(.09,.15,i.body.x));
-                col=i.color.rgb*_Tint.rgb*(.53+.53*lum)+float3(.12,.19,.19)*sheen+float3(.075,.13,.105)*stripe;
+                float current=.5+.5*cos(ReefAngle(_CoastClockOffset)*4+i.w.x*1.8+i.w.z*.51);
+                if(i.species>.5){
+                    col=lacquer(i.color,i.species,sheen,n.y,current);
+                }else{
+                    half3 pearl=lerp(half3(.22,.84,.83),half3(.49,.41,.84),current);
+                    col=i.color.rgb*pearl*(.52+.38*lum);
+                    col+=half3(.093,.151,.174)*sheen+half3(.13,.31,.36)*stripe;
+                    col+=half3(.092,.074,.016)*smoothstep(.11,.207,-i.body.x);
+                }
             }
             if(_Kelp>.5){
                 float rib=1-smoothstep(.02,.19,abs(i.body.x));
                 col=lerp(half3(.050,.15,.115),_Tint.rgb*half3(1.15,.96,.69),i.body.y)*(.80+.20*lum);
                 col+=half3(.043,.064,.031)*rib*smoothstep(.0,.22,i.body.y);
             }
-            col*=lerp(float3(1,1,1),_Fish>.5?float3(.165,.26,.39):float3(.042,.081,.145),_Night);
+            col*=lerp(float3(1,1,1),_Fish>.5?(i.species>.5?float3(.70,.62,.72):float3(.237,.34,.43)):float3(.042,.081,.145),_Night);
             col+=_Night*_Tint.rgb*half3(.008,.021,.039)*(1-saturate(_Fish));
-            if(i.species>1.5){
+            if(_Kelp>.5 && i.species>1.5){
                 float3 N=normalize(i.n+1e-6);
                 float edge=1-saturate(abs(dot(N,normalize(i.eye-i.w))));
                 float directional=.64+.36*abs(dot(N,normalize(float3(-.47,.79,.38))));
