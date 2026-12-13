@@ -80,6 +80,7 @@ Shader "JejuCozyLoft/JejuCinemaSea"
 
             #include "JejuSeaDetail.cginc"
             #include "SeaLens.cginc"
+            #include "TideSparkle.cginc"
 
             v2f vert(appdata v)
             {
@@ -290,6 +291,13 @@ Shader "JejuCozyLoft/JejuCinemaSea"
                 half3 waterBalance = lerp(half3(.79,.94,1.12), half3(.85,1.035,1.045), shelfLight);
                 col *= lerp(half3(1,1,1),waterBalance,dayFactor);
                 col=BrokenLight(col,pond,N,V,_CoastSun.w,saturate(_RainIntensity+.69*_SnowAmount),1-smoothstep(3.1,29,hullDist),_CoastSun.xz,wind);
+                float bioHour=frac((_Time.y+_CoastClockOffset)/64.0)*6.2831853;
+                float midnight=saturate(1-dayFactor);
+                float boom=1-smoothstep(.57,8.6,abs(hullSdf));
+                col=BackOfShoal(col,wp.xz,V,N.xz,surf.grain,float2(10.961,-3.482),float2(.20791,-.97815),
+                    _RainIntensity,midnight,saturate(.74*wind+.26*_RainIntensity),rippleFootprint,bioHour);
+                col+=AgitatedLight(wp.xz,N.xz,surf.grain,hC,foamMask+caps,boom,V.y,
+                    midnight,_Wetness,wind,_RainIntensity,winterMist,rippleFootprint,bioHour);
                 col = lerp(TidePhotoColor(col, 1.0h-saturate(dayFactor)), _SkyTint.rgb, saltHaze);
                 fixed4 outCol = fixed4(col, 1.0);
                 UNITY_APPLY_FOG(i.fogCoord, outCol);
