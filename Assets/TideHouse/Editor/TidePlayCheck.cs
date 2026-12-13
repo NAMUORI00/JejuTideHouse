@@ -71,77 +71,64 @@ public static class TidePlayCheck
     }
 
 
-    static void CabinLamps(bool restore){
+    static void CabinLamps(bool restore)
+    {
         var views=Object.FindObjectOfType<TideLocalViews>();
         var lamps=views.cabinLamps;
-        var contacts=views.fittings.OrderBy(k=>k.transform.position.y).ToArray();
+        var contacts=views.fittings;
+        var master=contacts.Where(k=>k.circuit==22).ToArray();
+        Demand(master.Length==9 && lamps.Length==8 && views.cabinDiffusers.Length==8,"House bank");
+        Demand(!GameObject.Find("Skylight shades") && views.roofGlass &&
+            Object.FindObjectsOfType<MeshRenderer>().Count(q=>q.sharedMaterial==views.roofGlass)==3,"Roof glazing");
         Demand(!GameObject.Find("Tide light panels") && views.cabinState.Length==0 &&
-            views.soundReadouts.Length==0 && contacts.Length==(views.deckLantern?19:18),"Retired panels");
-        Demand(lamps.Length==8 && views.cabinDiffusers.Length==8,"Lamp addresses");
-        foreach(var k in contacts){
-             var key=UdonSharpEditorUtility.GetBackingUdonBehaviour(k);
-             var box=k.GetComponent<BoxCollider>();
-             Demand(k.room==views && key && !key.DisableInteractive && key.proximity>=2.4f &&
-                 box && box.isTrigger && box.enabled && k.cap && k.enamel,"Key "+k.name);
+            views.soundReadouts.Length==0 && contacts.All(k=>k.circuit>=17),"Retired panels");
+        foreach(var k in contacts)
+        {
+            var key=UdonSharpEditorUtility.GetBackingUdonBehaviour(k);
+            var box=k.GetComponent<BoxCollider>();
+            Demand(k.room==views && key && !key.DisableInteractive && key.proximity>=2.4f &&
+                box && box.isTrigger && box.enabled && k.cap && k.enamel,"Key "+k.name);
         }
-        if(!restore){
-            int[][] rooms={new[]{0,1},new[]{2,3},new[]{6,7}};
-            Demand(views.roomCircuits.Length==rooms.Length,"Cabin bank count");
-            void Tap(int id,bool upstairs=false){
-                var tap=upstairs?contacts.Last(k=>k.circuit==id):contacts.First(k=>k.circuit==id);
-                UdonSharpEditorUtility.GetBackingUdonBehaviour(tap).Interact();
-                Demand(views.switchClick.isPlaying && Vector3.Distance(views.switchClick.transform.position,tap.transform.position)<.001f,"Local click "+id);
-            }
-            void State(int id,bool lit){
-                foreach(var k in contacts.Where(c=>c.circuit==id)){
-                    var u=UdonSharpEditorUtility.GetBackingUdonBehaviour(k);
-                    Demand((bool)u.GetProgramVariable("isOn")==lit && k.enamel.sharedMaterial==(lit?k.live:k.idle),"Pilot "+k.name);
-                }
-            }
-            if(views.deckLantern){
-                Demand(views.deckLantern.gameObject.activeSelf && contacts.Count(k=>k.circuit==21)==1,"Reading lamp");
-                Tap(21);State(21,false);
-                Demand(!views.deckLantern.gameObject.activeSelf && lamps.All(l=>l.gameObject.activeSelf),"Tea lamp isolation");
-                Tap(21);State(21,true);
-                Demand(views.deckLantern.gameObject.activeSelf,"Tea lamp return");
-                Debug.Log("TIDE_TEA_OK physical dial, light pool, shaded glass and separate cabin lamps");
-            }
-            void InspectBank(int off){
-                for(int j=0;j<8;++j){
-                    bool on=(off&(1<<j))==0;
-                    Demand(lamps[j].gameObject.activeSelf==on,"Changed other circuit "+j);
-                    Demand((views.cabinDiffusers[j].GetColor("_EmissionColor").r>.1f)==on,"Lit material "+j);
-                    State(j,on);
-                }
-                for(int j=0;j<rooms.Length;++j)State(22+j,(off&views.roomCircuits[j])!=views.roomCircuits[j]);
-            }
-            for(int g=0;g<rooms.Length;g++){
-                int id=22+g,mask=rooms[g].Sum(i=>1<<i),alone=1<<4;
-                Demand(views.roomCircuits[g]==mask && contacts.Count(c=>c.circuit==id)==(id==24?2:1),"Cabin bank "+id);
-                Tap(4);Tap(rooms[g][0]);InspectBank(alone|(1<<rooms[g][0]));
-                Tap(id);InspectBank(alone|mask);
-                Tap(id,true);InspectBank(alone);
-                Tap(id,true);InspectBank(alone|mask);
-                Tap(rooms[g][1]);InspectBank(alone|(1<<rooms[g][0]));
-                Tap(id);InspectBank(alone|mask);Tap(id);Tap(4);InspectBank(0);
-            }
-            Debug.Log("TIDE_ROOMS_OK 3 groups, 4 master switches and 8 isolated lamps");
+        void Tap(HarbourSwitch key)
+        {
+            UdonSharpEditorUtility.GetBackingUdonBehaviour(key).Interact();
+            Demand(Vector3.Distance(views.switchClick.transform.position,key.transform.position)<.001f,
+                "Switch click origin "+key.name);
         }
-        for(int i=0;i<8;i++){
-             var group=contacts.Where(k=>k.circuit==i).ToArray();
-             Demand(group.Length>=1 && lamps[i].gameObject.activeSelf!=restore,"Lamp state lost across weather "+i);
-             var source=restore ? group.Last():group.First();
-             if(restore)foreach(var k in group)
-                 Demand(Quaternion.Angle(k.cap.localRotation,Quaternion.Euler(-k.travel,0,0))<.2f,"Rocker travel "+k.name);
-             UdonSharpEditorUtility.GetBackingUdonBehaviour(source).Interact();
-             Demand(lamps[i].gameObject.activeSelf==restore,"Lamp activation "+i);
-             Demand(views.switchClick.isPlaying && views.switchClick.spatialBlend>.99f &&
-                 Vector3.Distance(views.switchClick.transform.position,source.transform.position)<.001f,"Located switch click "+i);
-             foreach(var k in group) Demand(k.enamel.sharedMaterial==(restore?k.live:k.idle),"Pilot light "+i);
-             Demand((views.cabinDiffusers[i].GetColor("_EmissionColor").r>.1f)==restore,"Emission "+i);
-             for(int j=0;j<8;j++)Demand(lamps[j].gameObject.activeSelf==(j<=i?restore:!restore),"Wrong circuit "+i+"/"+j);
+        void CheckLights(bool on)
+        {
+            Demand(lamps.All(l=>l.gameObject.activeSelf==on),"Synchronized cabin lights");
+            Demand(views.cabinDiffusers.All(m=>(m.GetColor("_EmissionColor").r>.1f)==on),"Diffuser light");
+            Demand((views.lowLights.GetColor("_EmissionColor").r>.1f)==on,"Foot light");
+            Demand(master.All(k=>k.enamel.sharedMaterial==(on?k.live:k.idle)),"House pilot lights");
         }
-        Debug.Log("CABIN_LIGHTS_OK "+(restore?"8 restored from fittings, local state survived rain":"8 off by physical contact, linked stair and landing rockers"));
+        CheckLights(!restore);
+        var glass=contacts.Single(q=>q.circuit==20);
+        if (restore)
+        {
+            Demand(views.roofGlass.GetFloat("_Shade")>.998f,"Glass did not settle in rain");
+            foreach(var k in master)
+                Demand(Quaternion.Angle(k.cap.localRotation,Quaternion.Euler(-k.travel,0,0))<.22f,"Cap travel");
+        }
+        else Demand(views.roofGlass.GetFloat("_Shade")<.002f,"Clear at entry");
+        Tap(glass);
+        CheckLights(!restore);
+        if(views.deckLantern)
+        {
+            var deck=contacts.Single(k=>k.circuit==21);
+            Tap(deck);CheckLights(!restore);
+            Demand(!views.deckLantern.gameObject.activeSelf,"Terrace lantern isolation");
+            Tap(deck);
+            Demand(views.deckLantern.gameObject.activeSelf,"Terrace lantern");
+        }
+        bool lit=!restore;
+        foreach(var plate in master)
+        {
+            Tap(plate);lit=!lit;CheckLights(lit);
+            if(views.deckLantern)Demand(views.deckLantern.gameObject.activeSelf,"Exterior light changed");
+        }
+        CheckLights(restore);
+        Debug.Log("TIDE_ROOMS_OK nine local switches, eight lamps, footlights and independent deck, restoring="+restore);
     }
     static void SelectMode(JejuMirrorController menu,string action)
     {

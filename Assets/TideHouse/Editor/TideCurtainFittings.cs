@@ -127,23 +127,6 @@ public static partial class TideHouse
         CurtainBinding(control,cloth,width,.094f,"문 커튼",2.1f);
     }
 
-    static void CeilingShade(Transform fittings,Transform roof,Mesh mesh,Material clothMaterial,Material roofGlass,
-        float x0,float x1,float z0,float z1,float y,Vector3 switchAt,float switchYaw)
-    {
-        roof.GetComponent<Renderer>().sharedMaterial=roofGlass;
-        var rails=Group("Tensioned roof shade",fittings);
-        var bed=Group("Shade runners",rails);
-        bed.localPosition=V(x0,y,z1);
-        bed.localRotation=Quaternion.LookRotation(Vector3.down,Vector3.right);
-        float length=z1-z0, width=x1-x0;
-        var panel=LinenPanel(bed,mesh,clothMaterial,Vector3.zero,length,width,.012f);
-        Box(bed,"Oak cassette",V(.047f,width/2,-.002f),V(.096f,width+.035f,.062f),oak);
-        foreach(float edge in new[]{0f,width})
-            Box(bed,"Recessed bronze runner",V(length*.5f,edge,-.003f),V(length,.019f,.033f),brass);
-        var switchPlate=ShadeSwitch(rails,switchAt,switchYaw,true);
-        CurtainBinding(switchPlate,panel,length,.105f,"천창 커튼",2.85f);
-    }
-
     // The labels describe the view from inside each room, facing the sea.
     static string CurtainDirection(TideCurtain curtain)
     {
@@ -168,30 +151,6 @@ public static partial class TideHouse
         }
     }
 
-    static float PrivacyWidth(TideCurtain curtain)
-    {
-        // Account for the opaque frame beyond the cloth edge so the slit shows glass.
-        const float visibleGap = .028f;
-        if (curtain.name == "Door shade switch")
-        {
-            var stile = curtain.cloth.parent.Find("Oak leading stile");
-            return Mathf.Abs(curtain.cloth.localPosition.x - stile.localPosition.x)
-                - stile.localScale.x * .5f - visibleGap;
-        }
-        if (curtain.name == "Roof shade switch")
-            return curtain.spreadWidth - .025f - visibleGap; // overlap with the soffit
-
-        var cloth = curtain.cloth;
-        var bay = cloth.parent.parent;
-        float scale = Mathf.Abs(bay.lossyScale.x);
-        float direction = Vector3.Dot(cloth.right, bay.right) > 0 ? 1 : -1;
-        float clothEnd = cloth.localPosition.x + direction * curtain.spreadWidth;
-        var mullion = bay.Cast<Transform>().Where(t => t.name == "Slim mullion")
-            .OrderBy(t => Mathf.Abs(t.localPosition.x - clothEnd)).First();
-        float edge = Mathf.Abs(mullion.localPosition.x - cloth.localPosition.x) - mullion.localScale.x * .5f;
-        return edge - (visibleGap + .006f) / scale;
-    }
-
     static void ConfigureCurtainDirections()
     {
         var curtains = cabin.GetComponentsInChildren<TideCurtain>();
@@ -205,8 +164,8 @@ public static partial class TideHouse
                 bool shared = label != null;
                 panel.leader = shared && panel != first ? first : null;
                 panel.companions = shared && panel == first ? group.Skip(1).ToArray() : new TideCurtain[0];
-                panel.privacyWidth = Mathf.Clamp(PrivacyWidth(panel), panel.stackWidth, panel.spreadWidth);
-                panel.pose = gathered ? TideCurtain.Gathered : TideCurtain.Privacy;
+                panel.privacyWidth = panel.spreadWidth;
+                panel.pose = gathered ? TideCurtain.Gathered : TideCurtain.Closed;
                 var scale = panel.cloth.localScale;
                 scale.x = gathered ? panel.stackWidth : panel.privacyWidth;
                 panel.cloth.localScale = scale;
@@ -224,7 +183,7 @@ public static partial class TideHouse
 
     static void InstallWindowCurtains(JejuTimeWeatherController weather)
     {
-        if(rafters.Find("Skylight shades"))return;
+        if(cabin.GetComponentsInChildren<TideCurtain>(true).Any(p=>p.name=="Door shade switch"))return;
         foreach(var old in decor.Cast<Transform>().Where(t=>t.name=="Bedroom linen" || t.name=="Brass rod" || t.name=="Wall bracket").ToArray())
             Object.DestroyImmediate(old.gameObject);
 
@@ -243,14 +202,8 @@ public static partial class TideHouse
         if(!weather.outdoorWeatherMaterials.Contains(roofGlass))
             weather.outdoorWeatherMaterials=weather.outdoorWeatherMaterials.Concat(new[]{roofGlass}).ToArray();
         UdonSharpEditorUtility.CopyProxyToUdon(weather);
-        var fittings=Group("Skylight shades",rafters);
-        foreach(var roof in rafters.Cast<Transform>().Where(t=>t.name=="Laminated skylight").ToArray())
-        {
-            float x=roof.localPosition.x;
-            CeilingShade(fittings,roof,weave,fabric,roofGlass,x-1.85f,x+1.85f,-7.27f,-3.46f,3.316f,
-                V(Mathf.Sign(x)*5.65f,Floor+1.31f,-5.995f),-90*Mathf.Sign(x));
-        }
-        CeilingShade(fittings,rafters.Find("Stair roof glazing"),weave,fabric,roofGlass,
-            -3.103f,-1.907f,-1.694f,3.399f,Upper+2.332f,V(-2.724f,Upper+.68f,3.629f),180);
+        foreach(var roof in rafters.Cast<Transform>().Where(t=>
+            t.name=="Laminated skylight" || t.name=="Stair roof glazing"))
+            roof.GetComponent<Renderer>().sharedMaterial=roofGlass;
     }
 }

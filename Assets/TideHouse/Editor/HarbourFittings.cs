@@ -202,7 +202,7 @@ public static class HarbourFittings
             Debug.Log("HARDWARE SAVED "+pieces.Count+" keys, "+frames.Count+" groups, "+caps.Count+" cap patterns");
         }
 
-        enum Kind { Ceramic,Toffee,Timer,Stair,Reading,Dial,Power,Dim,Leaf,Star,Ceiling,Landing,Wall,Mirror,Vanity,FootRight,FootLeft,Down,Porch,All,Task }
+        enum Kind { Ceramic,Toffee,Timer,Stair,Reading,Dial,Power,Dim,Leaf,Star,Ceiling,Landing,Wall,Mirror,Vanity,FootRight,FootLeft,Down,Porch,All,Task,Glazing }
         Mesh Cap(Kind kind){
             string name="Key "+kind;
             if(caps.TryGetValue(name,out var old))return old;
@@ -228,7 +228,18 @@ public static class HarbourFittings
                 f.Slab(0,0,.0022f,w-.002f,h-.002f,.0077f,r-.001f,.003f,rounded||small ? gold : muted?enamel:porcelain,rounded?7:3);
                 float z=.01012f;
                 Color32 label=muted ? chalk:ink;
-                if(kind==Kind.Task){
+                if(kind==Kind.Glazing){
+                    // Slanted roof pane with a sliding shadow and a crescent.
+                    f.Stroke(-.017f,-.011f,.007f,-.011f,z,.0022f,label);
+                    f.Stroke(-.009f,.009f,.015f,.009f,z,.0022f,label);
+                    f.Stroke(-.017f,-.011f,-.009f,.009f,z,.0022f,label);
+                    f.Stroke(.007f,-.011f,.015f,.009f,z,.0022f,label);
+                    f.Stroke(-.005f,-.010f,.003f,.008f,z,.0019f,label);
+                    for(int k=0;k<3;k++)
+                        f.Stroke(.0005f+.00245f*k,-.007f,.0065f+.00245f*k,.005f,z,.00142f,label);
+                    f.Stroke(-.013f,.016f,-.009f,.016f,z,.0013f,label);
+                    f.Stroke(-.011f,.014f,-.011f,.018f,z,.0013f,label);
+                } else if(kind==Kind.Task){
                     f.Stroke(-.01f,.009f,.010f,.009f,z,.0024f,label);
                     f.Stroke(-.01f,.009f,-.014f,-.002f,z,.0024f,label);
                     f.Stroke(.01f,.009f,.014f,-.002f,z,.0024f,label);
@@ -546,6 +557,50 @@ public static class HarbourFittings
         O.DestroyImmediate(t.gameObject);
     }
 
+    // Reuse the installed Udon contacts. Leave room between the radio,
+    // ledger and chart, and remove the unused roller shade chases.
+    public static void RewireCabin()
+    {
+        var b=O.FindObjectOfType<Board>();
+        var former=b.fittings;
+        var discard=former.Where(k=>k.circuit==6 || k.circuit==7).ToArray();
+        b.fittings=former.Except(discard).ToArray();
+        foreach(var k in discard)O.DestroyImmediate(k.gameObject);
+        foreach(var k in b.fittings)
+        {
+            if (k.circuit==0) k.circuit=20;
+            else if ((k.circuit>=1 && k.circuit<=5) || k.circuit==23 || k.circuit==24) k.circuit=22;
+        }
+        var w=new Shop(b);
+        const string all="1·2층 실내등";
+        w.Room("Tea room");
+        w.KettleBase(V(2.856f,1.607f,.703f));
+        w.Gang(V(1.264f,1.811f,2.110f),-Z,.103f,.201f);
+        w.Leaf(22,all,0,.046f);
+        w.Leaf(20,"천창 선팅",0,-.046f,"Glazing");
+        w.ShelfRadio(V(1.342f,1.557f,2.091f),-Z,.927f);
+        w.Button(22,all,V(2.60f,1.5795f,-.432f),-X,.518f,default,true);
+        w.Rock(22,all,V(1.060f,1.803f,2.315f),-X,.80f,"All");
+        w.Support(V(-3.221f,2.292f,-.529f),X,.128f,.156f,.064f);
+        w.Rock(22,all,V(-3.157f,2.292f,-.529f),X,.905f,"All");
+        w.Room("Lounge");
+        w.ArmButton(22,all,-4.648f);
+        w.ArmButton(22,all,4.648f);
+        w.Slim(22,all,V(3.2405f,1.730f,-2.036f),-X);
+        w.Room("Upper cabin");
+        w.Rock(22,all,V(.514f,4.505f,4.571f),-Z,.898f,"All");
+        w.Rock(22,all,V(-1.391f,4.615f,1.617f),X,.905f,"All");
+        w.ShelfRadio(V(-1.377f,4.393f,1.617f),X,.912f);
+        w.FinishRoom();
+        var pane=b.fittings.Single(k=>k.circuit==20);
+        pane.isOn=false;
+        pane.enamel.sharedMaterial=pane.idle;
+        pane.cap.localRotation=Quaternion.Euler(-pane.travel,0,0);
+        Dirty(pane.enamel);Dirty(pane.cap);CopyUdon(pane);
+        if(b.fittings.Count(k=>k.circuit==22)!=9)throw new Exception("Indoor toggles");
+        CopyUdon(b);
+    }
+
     public static void Fit(){
         var s=SceneManager.GetActiveScene();
         if(!s.path.StartsWith(A+"Scenes/"))throw new Exception("Unexpected joinery");
@@ -602,7 +657,7 @@ public static class HarbourFittings
         Dirty(b.cabinLamps[1].transform);Dirty(b.cabinLamps[5].transform);
         b.cabinState=new Text[0];
         b.soundReadouts=new Text[0];
-        b.roomCircuits=new[]{(1<<0)|(1<<1), (1<<2)|(1<<3), (1<<6)|(1<<7)};
+
         w.Room("Tea room");
         w.KettleBase(kettle.position-Y*.012f);
         // 103 mm plate in a 140 mm clear bay between two battens.
@@ -628,7 +683,7 @@ public static class HarbourFittings
         w.ShelfRadio(V(-1.377f,4.393f,1.617f),X,.912f);
 
         var blinds=O.FindObjectsOfType<TideCurtain>().Where(c=>c.name=="Roof shade switch"||c.name=="Door shade switch").ToArray();
-        if(blinds.Length!=6)throw new Exception("Window furniture "+blinds.Length);
+        if(blinds.Length!=3 && blinds.Length!=6)throw new Exception("Window furniture "+blinds.Length);
         foreach(var blind in blinds){
             var tr=blind.transform;var q=tr.position;
             float width=.094f,height=.13f,body=1;
@@ -659,6 +714,7 @@ public static class HarbourFittings
             Dirty(tr);Dirty(hit);
         }
         w.FinishRoom();
+        RewireCabin();
         AssetDatabase.SaveAssets();
         EditorSceneManager.MarkSceneDirty(s);
     }

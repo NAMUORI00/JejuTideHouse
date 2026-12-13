@@ -4,6 +4,7 @@ Shader "Tide House/Rain glass"
     {
         _RainIntensity ("Rain", Range(0,1))=0
         _Wetness ("Film", Range(0,1))=0
+        _Shade ("Electrochromic tint", Range(0,1))=0
         _RoofFilm ("Smoked laminated glass", Range(0,1))=0
         _SkyTint ("Reflection", Color)=(.70,.84,.87,1)
     }
@@ -19,7 +20,7 @@ Shader "Tide House/Rain glass"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #include "UnityCG.cginc"
-            float _RainIntensity,_Wetness,_RoofFilm;
+            float _RainIntensity,_Wetness,_RoofFilm,_Shade;
             half4 _SkyTint;
             struct Input {float4 vertex:POSITION;float3 normal:NORMAL;UNITY_VERTEX_INPUT_INSTANCE_ID};
             struct Output {float4 pos:SV_POSITION;float3 w:TEXCOORD0;float3 n:TEXCOORD1;UNITY_VERTEX_OUTPUT_STEREO};
@@ -81,6 +82,14 @@ Shader "Tide House/Rain glass"
                     float3 smoke=lerp(float3(.037,.064,.077),_SkyTint.rgb,.16);
                     colour=lerp(colour,smoke+float3(.20,.114,.050)*roomGlow,_RoofFilm);
                     pane+=_RoofFilm*(.16+.16*fres+.045*roomGlow);
+                    // Only the overhead panes carry this coating. Retain the
+                    // interior light reflected in the glass when darkened.
+                    float density=saturate(_Shade*_RoofFilm);
+                    float transmission=exp2(-6.45*density);
+                    pane=1-(1-pane)*transmission;
+                    float3 midnight=float3(.0068,.0115,.0186)+float3(.052,.032,.019)*roomGlow;
+                    colour=lerp(colour,midnight,density);
+                    glint*=1-.92*density;
                 }
                 return half4(colour+glint*half3(.76,.85,1),saturate(pane+rain));
             }

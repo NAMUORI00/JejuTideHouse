@@ -43,36 +43,58 @@ public class TideLocalViews : UdonSharpBehaviour
     [Header("Local switches and dials")]
     public HarbourSwitch[] fittings;
 
-    // The amber room pilot means "at least one lamp here is on". One
-    // press darkens a partially lit room. A second press restores it all.
-    public int[] roomCircuits;
     public Light deckLantern;
-    private bool IsRoomLit(int mask)
+    public Material roofGlass;
+    public Material lowLights;
+    public Color lowColour;
+    private bool shaded;
+    private float tint;
+    private bool adjusting;
+
+    // All indoor plates use a single visitor-local circuit, including the
+    // hidden pool of light, visible glass and pilot marks on both floors.
+    private void SetHouse(bool on)
     {
-        for (int n=0; n<cabinLamps.Length; n++)
-            if ((mask & (1 << n))!=0 && cabinLamps[n]!=null && cabinLamps[n].gameObject.activeSelf) return true;
-        return false;
-    }
-    private void RefreshRoomPilots()
-    {
-        if (roomCircuits==null || cabinLamps==null) return;
-        for (int i=0; i<roomCircuits.Length; i++)
-            Seat(22+i,IsRoomLit(roomCircuits[i]),0);
+        if(cabinLamps==null)return;
+        for(int i=0;i<cabinLamps.Length;i++)
+        {
+            if(cabinLamps[i]!=null) cabinLamps[i].gameObject.SetActive(on);
+            ShowLamp(i,on);
+        }
+        if(lowLights!=null) lowLights.SetColor("_EmissionColor",on?lowColour:Color.black);
+        Seat(22,on,0);
     }
 
-    private void SwitchRoom(int slot)
+    private void ToggleHouse()
     {
-        if (roomCircuits==null || slot<0 || slot>=roomCircuits.Length || cabinLamps==null) return;
-        int mask=roomCircuits[slot];
-        if (mask==0) return;
-        bool light=!IsRoomLit(mask);
-        if (switchClick!=null && !switchClick.mute) switchClick.Play();
-        for(int n=0;n<cabinLamps.Length;n++) {
-            if ((mask & (1 << n))==0 || cabinLamps[n]==null) continue;
-            cabinLamps[n].gameObject.SetActive(light);
-            ShowLamp(n,light);
+        if(cabinLamps==null || cabinLamps.Length==0 || cabinLamps[0]==null)return;
+        if(switchClick!=null && !switchClick.mute)switchClick.Play();
+        SetHouse(!cabinLamps[0].gameObject.activeSelf);
+    }
+
+    private void RoofKey()
+    {
+        if(roofGlass==null)return;
+        shaded=!shaded;
+        Seat(20,shaded,0);
+        if(switchClick!=null && !switchClick.mute)switchClick.Play();
+        if(!adjusting)
+        {
+            adjusting=true;
+            _ChangeSkylight();
         }
-        RefreshRoomPilots();
+    }
+
+    // The same coating is used on both lounge panes and above the stair.
+    // Reverse in place on a second press. Do no work once the glass settles.
+    public void _ChangeSkylight()
+    {
+        if(!adjusting || roofGlass==null)return;
+        float target=shaded ? 1f : 0f;
+        tint=Mathf.MoveTowards(tint,target,Time.unscaledDeltaTime*.84f);
+        roofGlass.SetFloat("_Shade",tint*tint*(3f-2f*tint));
+        if(tint==target){adjusting=false;return;}
+        SendCustomEventDelayedFrames(nameof(_ChangeSkylight),1);
     }
 
     // A deliberate squeeze beside the face works on a VR controller.
@@ -146,9 +168,10 @@ public class TideLocalViews : UdonSharpBehaviour
             if (switchClick!=null && !switchClick.mute) switchClick.Play();
             return;
         }
-        if (number>=22) { SwitchRoom(number-22); return; }
+        if (number==20) { RoofKey(); return; }
+        if (number>=22) { ToggleHouse(); return; }
 
-        if (number>=0 && number<8) { SwitchLamp(number); return; }
+        if (number>=0 && number<8) { ToggleHouse(); return; }
         if (number==17) ToggleCabinMusic();
         else if (number==18) ToggleCabinEffects();
         else return;
@@ -162,10 +185,9 @@ public class TideLocalViews : UdonSharpBehaviour
 
     private void Start()
     {
-        if(cabinLamps != null)
-            for(int n=0; n<cabinLamps.Length; n++)
-                if(cabinLamps[n] != null) ShowLamp(n, cabinLamps[n].gameObject.activeSelf);
-        RefreshRoomPilots();
+        SetHouse(true);
+        Seat(20,false,0);
+        if(roofGlass!=null)roofGlass.SetFloat("_Shade",0f);
         if (deckLantern!=null) Seat(21,deckLantern.gameObject.activeSelf,0);
         ApplyAudio();
         _CheckPosition();
@@ -222,33 +244,19 @@ public class TideLocalViews : UdonSharpBehaviour
         if(Mathf.Abs(level-target)<.0003f)level=target;
         cabinMusic.volume=level;
     }
-    public void ToggleTeaLight()     { SwitchLamp(0); }
-    public void ToggleShelfLight()   { SwitchLamp(1); }
-    public void TogglePortLight()    { SwitchLamp(2); }
-    public void ToggleRightLight()   { SwitchLamp(3); }
-    public void ToggleBedLight()     { SwitchLamp(4); }
-    public void ToggleWashLight()    { SwitchLamp(5); }
-    public void ToggleStairLight()   { SwitchLamp(6); }
-    public void ToggleLandingLight() { SwitchLamp(7); }
-
-    private void SwitchLamp(int index)
-    {
-        if(cabinLamps == null || cabinLamps.Length <= index || cabinLamps[index] == null) return;
-        // Weather drives Light.enabled and intensity. Give the local switch
-        // independent control of the lamp object so weather cannot reset it.
-        GameObject lamp = cabinLamps[index].gameObject;
-        bool on = !lamp.activeSelf;
-        if(switchClick!=null && !switchClick.mute)switchClick.Play();
-        lamp.SetActive(on);
-        ShowLamp(index,on);
-        RefreshRoomPilots();
-    }
+    public void ToggleTeaLight()     { ToggleHouse(); }
+    public void ToggleShelfLight()   { ToggleHouse(); }
+    public void TogglePortLight()    { ToggleHouse(); }
+    public void ToggleRightLight()   { ToggleHouse(); }
+    public void ToggleBedLight()     { ToggleHouse(); }
+    public void ToggleWashLight()    { ToggleHouse(); }
+    public void ToggleStairLight()   { ToggleHouse(); }
+    public void ToggleLandingLight() { ToggleHouse(); }
 
     private void ShowLamp(int index, bool lit)
     {
         if(cabinDiffusers != null && cabinDiffusers.Length > index && cabinDiffusers[index] != null)
             cabinDiffusers[index].SetColor("_EmissionColor", lit ? new Color(.50f,.276f,.095f,1) : Color.black);
-        Seat(index,lit,0);
         if(cabinState == null) return;
         for(int n = index; n < cabinState.Length; n += 8)
         {

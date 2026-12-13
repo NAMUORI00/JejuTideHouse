@@ -182,4 +182,38 @@ public static partial class TideHouse
         }
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
     }
+
+    [MenuItem("Tide House/Refit/Smart skylights and through switches")]
+    public static void FitNightSwitches()
+    {
+        CheckHouse();
+        var b=O.FindObjectOfType<TideLocalViews>();
+        var roof=SupplyMat("Smoked roof glass");
+        if(!roof.HasProperty("_Shade") || ShaderUtil.ShaderHasError(roof.shader))
+            throw new Exception("Check shade shader");
+        var panes=WaterHouse.GetComponentsInChildren<MeshRenderer>().Where(q=>
+            q.name=="Stair roof glazing" || q.name=="Laminated skylight").ToArray();
+        if(panes.Length!=3 || panes.Any(q=>q.sharedMaterial!=roof))throw new Exception("Roof count");
+        var shades=WaterHouse.Find("Joinery/Skylight shades");
+        if(shades)O.DestroyImmediate(shades.gameObject);
+        var remaining=WaterHouse.GetComponentsInChildren<TideCurtain>(true);
+        if (remaining.Any(q=>q.name=="Roof shade switch" || !q.cloth ||
+            (q.companions!=null && q.companions.Any(c=>!c))))throw new Exception("Blind control");
+        b.roofGlass=roof;
+        roof.SetFloat("_Shade",0);
+        EditorUtility.SetDirty(roof);
+        // The weather controller writes its sunset colour every tick. Give
+        // the indoor step lights their own material so they stay off all night.
+        var lamps=O.FindObjectsOfType<MeshRenderer>().Where(q=>q.name=="Footwell lamp").ToArray();
+        if(lamps.Length!=2)throw new Exception("Footwell lamps");
+        var low=new Material(SupplyMat("Lantern diffuser")) {name="Cabin floor markers"};
+        low.EnableKeyword("_EMISSION");
+        low.SetColor("_EmissionColor",new Color(.43f,.227f,.088f));
+        b.lowLights=IslandDrive.Save(low,Supply+"Cabin floor markers.mat");
+        b.lowColour=b.lowLights.GetColor("_EmissionColor");
+        foreach(var r in lamps)r.sharedMaterial=b.lowLights;
+        HarbourFittings.RewireCabin();
+        UdonSharpEditorUtility.CopyProxyToUdon(b);
+        EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+    }
 }
