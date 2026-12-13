@@ -89,8 +89,8 @@ public static partial class TideHouse
         var seats=new[]{room.Find("Terrace chaise"),room.Find("Terrace lounge")};
         // A clear centre path leaves the balcony slider, passes between
         // the seats and opens to both sides of the low reading table.
-        var feet=new[]{V(-.427f,3.49f,-.382f),V(2.368f,3.49f,-.632f)};
-        var face=new[]{Quaternion.Euler(0,169,0),Quaternion.Euler(0,191,0)};
+        var feet=new[]{V(-.475f,3.49f,-.382f),V(2.368f,3.49f,-.632f)};
+        var face=new[]{Quaternion.Euler(0,171,0),Quaternion.Euler(0,191,0)};
         if(seats[0].forward.z>0)
             TurnSettees(seats,feet,face);
         for(int i=0;i<2;i++)

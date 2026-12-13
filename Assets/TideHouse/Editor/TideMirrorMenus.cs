@@ -14,6 +14,8 @@ public static partial class TideHouse
 {
     static void FitLocalMirrorMenus(TideLocalViews sites)
     {
+        bool alreadyFitted=GameObject.Find("Terrace looking glass");
+        if(alreadyFitted){FitCabinMirrors();return;}
         var lounge = FitMirrorMenu(sites.loungeMirror, V(0,Floor+.055f,-7.535f), 180, 11.34f, 2.59f);
         var reef = FitMirrorMenu(sites.reefMirror, V(10.25f,BedHeight(10.25f,-4.55f)+.09f,-4.55f), 180, 4.24f, 2.36f);
         // The indoor panel is on the adjoining return pane, clear of the island vista.
@@ -23,6 +25,71 @@ public static partial class TideHouse
         // Only one arbiter per client. Both panels retain independent local preferences.
         lounge.localReflectionSurfaces = lounge.adjustableViews.Concat(reef.adjustableViews).ToArray();
         UdonSharpEditorUtility.CopyProxyToUdon(lounge);
+    }
+
+    static Bounds Seats(Vector3 p,Vector3 q) => new Bounds((p+q)*.5f,q-p);
+
+    static JejuMirrorController SeaGlass(string id,string title,Vector3 basePoint,float w,float h,Vector3 control,
+                                          float yaw,Bounds[] near)
+    {
+        var anchor=WaterHouse.Find(id);
+        if(!anchor)anchor=Group(id,WaterHouse);
+        var linked=anchor.GetComponent<JejuMirrorController>();
+        var hq=linked?linked.mirrorHQ:ReflectionPanel(anchor);
+        var menu=FitMirrorMenu(hq,basePoint,180,w,h);
+        var ui=(RectTransform)menu.opacitySlider.transform.parent;
+        if(!HarbourInstrumentFit.Screen(menu))throw new InvalidOperationException("Upper mirror buttons");
+        ui.rotation=Quaternion.Euler(0,yaw,0);
+        ui.anchoredPosition3D=ui.parent.InverseTransformPoint(control);
+        ui.Find("MirrorTitle").GetComponent<Text>().text=title;
+        menu.startWithAvatarCutout=true;
+        menu.proximityMenu=true;
+        menu.seating=near;
+        menu.localMenu=ui.gameObject;
+        menu.localReflectionSurfaces=new Renderer[0];
+        // The controller remains active when its menu retracts.
+        ui.gameObject.SetActive(false);
+        foreach(var s in menu.adjustableViews)
+        {
+            s.enabled=false;s.gameObject.SetActive(false);
+            if(s.GetComponent<Collider>())throw new InvalidOperationException("Solid reflection "+id);
+        }
+        UdonSharpEditorUtility.CopyProxyToUdon(menu);
+        return menu;
+    }
+
+    [MenuItem("Tide House/Refit/Local mirrors by the seats and bed")]
+    public static void FitCabinMirrors()
+    {
+        CheckHouse();
+        var views=Object.FindObjectOfType<TideLocalViews>();
+        var lounge=views.loungeMirror.GetComponentInParent<JejuMirrorController>(true);
+        var reef=views.reefMirror.GetComponentInParent<JejuMirrorController>(true);
+        // Span the front row end to end down to the sill. The two side
+        // settees join it, leaving the central passage and staircase quiet.
+        foreach(var surface in lounge.adjustableViews)
+        {
+            surface.transform.localScale=V(11.34f,2.626f,1);
+            surface.transform.localPosition=V(0,1.313f,0);
+        }
+        lounge.transform.position=V(0,.722f,-7.535f);
+        var side=(RectTransform)lounge.opacitySlider.transform.parent;
+        side.anchoredPosition3D=side.parent.InverseTransformPoint(V(-5.61f,1.796f,-6.99f));
+        lounge.seating=new[]{
+            Seats(V(-5.76f,.53f,-7.556f),V(5.76f,1.69f,-5.114f)),
+            Seats(V(-5.76f,.53f,-5.34f),V(-3.713f,1.69f,-2.99f)),
+            Seats(V(3.713f,.53f,-5.34f),V(5.76f,1.69f,-2.99f))
+        };
+        var bed=SeaGlass("Berth looking glass","침실 거울",V(1.855f,3.508f,1.168f),2.416f,2.209f,V(3.182f,4.528f,1.792f),90,
+            new[]{Seats(V(.555f,3.33f,1.257f),V(3.36f,4.742f,4.573f))});
+        var terrace=SeaGlass("Terrace looking glass","테라스 거울",V(.963f,3.508f,-2.656f),4.632f,2.306f,V(-1.323f,4.539f,-1.55f),-90,
+            new[]{Seats(V(-1.462f,3.31f,-2.686f),V(3.35f,4.566f,.41f))});
+        lounge.proximityMenu=true;
+        lounge.startWithAvatarCutout=true;
+        lounge.localReflectionSurfaces=new[]{lounge,reef,bed,terrace}.SelectMany(c=>c.adjustableViews).ToArray();
+        UdonSharpEditorUtility.CopyProxyToUdon(lounge);
+        if(lounge.localReflectionSurfaces.Length!=12)throw new InvalidOperationException("Four local mirrors");
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(UnityEngine.SceneManagement.SceneManager.GetActiveScene());
     }
 
     static JejuMirrorController FitMirrorMenu(GameObject hq,Vector3 position,float yaw,float width,float height)

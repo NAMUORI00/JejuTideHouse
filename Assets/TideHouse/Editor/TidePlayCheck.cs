@@ -24,7 +24,7 @@ public static class TidePlayCheck
     {
         EditorSceneManager.OpenScene(TideHouse.ScenePath);SessionState.SetInt(Key,1);
         SessionState.SetBool(Key+"ApproachedReef",false);
-        SessionState.SetFloat(Key+"Deadline",(float)EditorApplication.timeSinceStartup+115);
+        SessionState.SetFloat(Key+"Deadline",(float)EditorApplication.timeSinceStartup+185);
         EditorApplication.EnterPlaymode();
     }
     static void Demand(bool ok,string message){if(!ok)throw new Exception(message);}
@@ -268,12 +268,43 @@ public static class TidePlayCheck
                 }else if(step==17){
                     Demand(Vector3.Distance(player.GetPosition(),lastWalkPosition)<.65f,"North rim return to last safe footing "+player.GetPosition());
                     player.TeleportTo(new Vector3(34f,-7.3f,0f),Quaternion.identity);
-                }else{
+                }else if(step==18){
                     Demand(Vector3.Distance(player.GetPosition(),mirrors.reefLanding.position)<.65f,"Dive boundary recovery "+player.GetPosition());
                     if(mirrors.reefControls)Demand(!mirrors.reefControls.activeSelf,"Reef controls still visible in lounge");
                     VerifyMode(lounge,null,reef,.42f);
-                    Debug.Log("TIDE_LOCAL_VIEWS_OK both panels, four modes, slider events, five pointer targets each, independent settings, nearest renderer and boundary return");
-                    SessionState.SetInt(Key,0);EditorApplication.ExitPlaymode();EditorApplication.Exit(0);return;
+                    player.TeleportTo(new Vector3(4.24f,.80f,-3.83f),Quaternion.identity);
+                }else{
+                    var bed=GameObject.Find("Berth looking glass").GetComponent<JejuMirrorController>();
+                    var deck=GameObject.Find("Terrace looking glass").GetComponent<JejuMirrorController>();
+                    var panels=new[]{lounge,reef,bed,deck};
+                    Demand(lounge.localReflectionSurfaces.Length==12 &&
+                        panels.SelectMany(c=>c.adjustableViews).Count(s=>s.enabled&&s.gameObject.activeInHierarchy)<=1,"Duplicate local reflection");
+                    bool onBed=step>=21 && step<=25,onDeck=step>=26 && step<=30;
+                    Demand(bed.localMenu.activeSelf==onBed && deck.localMenu.activeSelf==onDeck,"Mirror zone "+step+" "+player.GetPosition());
+                    if(step==19){
+                        VerifyMode(lounge,lounge.mirrorHQ,reef,.42f);
+                        player.TeleportTo(new Vector3(-4.31f,.84f,-4.64f),Quaternion.identity);
+                    }else if(step==20){
+                        VerifyMode(lounge,lounge.mirrorHQ,reef,.42f);
+                        player.TeleportTo(new Vector3(1.83f,3.6f,2.01f),Quaternion.identity);
+                    }else if(onBed||onDeck){
+                        var current=onBed?bed:deck;
+                        int action=onBed?step-21:step-26;
+                        var expected=new[]{current.mirrorCutout,current.mirrorHQ,current.mirrorLQ,current.mirrorCutout,null};
+                        VerifyMode(current,expected[action],onBed?deck:bed,action==0?1f:.66f);
+                        if(action==0){
+                            VerifyControlTargets(current);
+                            current.opacitySlider.value=.66f;
+                            SelectMode(current,"SetMirrorHQ");
+                        }else if(action==1)SelectMode(current,"SetMirrorLQ");
+                        else if(action==2)SelectMode(current,"SetMirrorCutout");
+                        else if(action==3)SelectMode(current,"SetMirrorOff");
+                        else player.TeleportTo(onBed?new Vector3(.975f,3.57f,-.31f):new Vector3(.26f,.83f,-3.37f),Quaternion.identity);
+                    }else{
+                        Demand(!panels.SelectMany(c=>c.adjustableViews).Any(s=>s.enabled&&s.gameObject.activeInHierarchy),"Unexpected mirror behind the seats");
+                        Debug.Log("TIDE_LOCAL_VIEWS_OK four panels, front and both side rows, separate upper zones, four modes, slider events, five pointer targets each, independent settings, nearest renderer and boundary return");
+                        SessionState.SetInt(Key,0);EditorApplication.ExitPlaymode();EditorApplication.Exit(0);return;
+                    }
                 }
                 started=EditorApplication.timeSinceStartup;SessionState.SetInt(Key,step+1);
             }

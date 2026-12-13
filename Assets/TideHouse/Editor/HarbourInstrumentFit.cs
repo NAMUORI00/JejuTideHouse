@@ -50,7 +50,7 @@ public static class HarbourInstrumentFit
         box.center=Vector3.forward*depth*.5f;
         box.size=new Vector3(menu.rect.width,menu.rect.height,depth);
     }
-    static bool Screen(JejuMirrorController c){
+    internal static bool Screen(JejuMirrorController c){
         if(!c.opacitySlider)return false;
         var menu=(RectTransform)c.opacitySlider.transform.parent;
         bool tv=menu.name=="Mirror_SidePanel_Canvas";
@@ -95,7 +95,7 @@ public static class HarbourInstrumentFit
             state.gameObject.SetActive(true);
             if(tide||attic){
                 Fit(title.rectTransform,-91f,71,152,40);
-                Ink(title,attic?"다락 거울":under?"수중 거울":"창가 거울",24,TextAnchor.MiddleLeft);
+                Ink(title,attic?"다락 거울":under?"수중 거울":c.name=="Berth looking glass"?"침실 거울":c.name=="Terrace looking glass"?"테라스 거울":"창가 거울",24,TextAnchor.MiddleLeft);
                 Fit(state.rectTransform,71,71,191,40);
                 Ink(state,attic?"꺼짐":"아바타",20,TextAnchor.MiddleRight);
             }else{
@@ -171,7 +171,7 @@ public static class HarbourInstrumentFit
         if(!tide&&scene!="Assets/JejuCozyLoft/Scenes/JejuCozyLoft.unity")throw new Exception("Wrong scene");
         int count=0;
         foreach(var c in O.FindObjectsOfType<JejuMirrorController>(true))if(Screen(c))count++;
-        if(count!=(tide?2:8))throw new Exception("Station count "+count);
+        if(count!=(tide?(GameObject.Find("Terrace looking glass")?4:2):8))throw new Exception("Station count "+count);
         if(!tide){
             foreach(string key in new[]{"Spawn_ControlPanel_Canvas","RidgeHouseMenu"}){
             var clock=GameObject.Find(key).transform;

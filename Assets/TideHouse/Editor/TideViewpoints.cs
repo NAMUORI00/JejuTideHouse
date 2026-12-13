@@ -104,7 +104,7 @@ public static partial class TideHouse
         }
         var furniture = cabin.Find("Tea room");
         var chaise = furniture.Find("Terrace chaise");
-        float adjustment = -.75f - chaise.localPosition.x;
+        float adjustment = chaise.forward.z<0 ? 0f : -.75f - chaise.localPosition.x;
         foreach (Transform item in furniture)
             if (item==chaise || item.name.StartsWith("Terrace chaise seat ")) item.localPosition += Vector3.right * adjustment;
         var existing = systems.Find("Local mirrors and dive limits");

@@ -126,18 +126,43 @@ namespace JejuCozyLoft
             UpdateLabels(mode==0?"꺼짐":mode==1?"가볍게":mode==2?"전체":"아바타");
             UpdatePhysicalMirror();
         }
+        // Cabin panoramas need the full seat width and separate floors.
+        // A head-only radius misses small sitters and clips the other side
+        // of the upper doorway. Feet and the front of the plane gate each zone.
+        public Bounds[] seating;
+        public GameObject localMenu;
+        private bool InSeat(VRC.SDKBase.VRCPlayerApi player,Vector3 head)
+        {
+            if(Vector3.Dot(head-mirrorHQ.transform.position,mirrorHQ.transform.forward)>.034f)return false;
+            Vector3 pos=player.GetPosition();
+            for(int k=0;k<seating.Length;k++)
+            {
+                Bounds area=seating[k];
+                if(inRange) area.Expand(new Vector3(.32f,.08f,.28f));
+                if(area.Contains(pos))return true;
+            }
+            return false;
+        }
         private void UpdatePhysicalMirror()
         {
             var player = VRC.SDKBase.Networking.LocalPlayer;
             if (!VRC.SDKBase.Utilities.IsValid(player) || mirrorHQ == null) return;
             var head = player.GetTrackingData(VRC.SDKBase.VRCPlayerApi.TrackingDataType.Head).position;
-            // Measure from the usable face so the ends of a panorama remain interactive.
-            var plane = mirrorHQ.transform;
-            var local = plane.InverseTransformPoint(head);
-            var closest = plane.TransformPoint(new Vector3(Mathf.Clamp(local.x,-.5f,.5f), Mathf.Clamp(local.y,-.5f,.5f),0));
-            var delta = head - closest;
-            float distance = inRange ? 2.30f : 2f;
-            inRange = delta.sqrMagnitude < distance*distance && Vector3.Dot(delta, -mirrorHQ.transform.forward) > -.05f;
+            if(seating!=null && seating.Length>0)
+            {
+                inRange=InSeat(player,head);
+                if(localMenu!=null && localMenu.activeSelf!=inRange)localMenu.SetActive(inRange);
+            }
+            else
+            {
+                // Measure from the usable face so the ends of a panorama remain interactive.
+                var plane = mirrorHQ.transform;
+                var local = plane.InverseTransformPoint(head);
+                var closest = plane.TransformPoint(new Vector3(Mathf.Clamp(local.x,-.5f,.5f), Mathf.Clamp(local.y,-.5f,.5f),0));
+                var delta = head - closest;
+                float distance = inRange ? 2.30f : 2f;
+                inRange = delta.sqrMagnitude < distance*distance && Vector3.Dot(delta, -mirrorHQ.transform.forward) > -.05f;
+            }
             if (mirrorLQ.activeSelf != (inRange && preferredMode==1)) mirrorLQ.SetActive(inRange && preferredMode==1);
             if (mirrorHQ.activeSelf != (inRange && preferredMode==2)) mirrorHQ.SetActive(inRange && preferredMode==2);
             if (mirrorCutout.activeSelf != (inRange && preferredMode==3)) mirrorCutout.SetActive(inRange && preferredMode==3);
