@@ -204,6 +204,7 @@ public class TideLocalViews : UdonSharpBehaviour
 
     private void Start()
     {
+        ko = IsKorean(VRCPlayerApi.GetCurrentLanguage());
         SetHouse(true);
         Seat(20,false,0);
         if(roofGlass!=null)roofGlass.SetFloat("_Shade",0f);
@@ -212,6 +213,18 @@ public class TideLocalViews : UdonSharpBehaviour
         if(starWork!=null)SetServiceLight(24,starWork.gameObject.activeSelf);
         ApplyAudio();
         _CheckPosition();
+    }
+
+    // Korean when the player's VRChat display language is Korean, English otherwise.
+    private bool ko;
+    private bool IsKorean(string language) { return language != null && language.StartsWith("ko"); }
+
+    public override void OnLanguageChanged(string language)
+    {
+        ko = IsKorean(language);
+        // Repaint for the current state: the house circuit follows lamp 0 (as in ToggleHouse).
+        if(cabinLamps!=null && cabinLamps.Length>0 && cabinLamps[0]!=null) SetHouse(cabinLamps[0].gameObject.activeSelf);
+        ApplyAudio();
     }
 
     public AudioSource cabinMusic, switchClick;
@@ -246,7 +259,7 @@ public class TideLocalViews : UdonSharpBehaviour
             var readout=soundReadouts[i];if(readout==null)continue;
             bool isMusic=i%2==0;
             bool lit=(isMusic ? musicOn && !cinema : effectsOn);
-            readout.text=(isMusic ? "음악 " : "효과음 ")+(isMusic && cinema && musicOn ? "대기" : lit ? "켬" : "끔");
+            readout.text=(isMusic ? (ko ? "음악 " : "Music ") : (ko ? "효과음 " : "Effects "))+(isMusic && cinema && musicOn ? (ko ? "대기" : "paused") : lit ? (ko ? "켬" : "on") : (ko ? "끔" : "off"));
             readout.color=lit ? new Color(1,.806f,.45f) : new Color(.73f,.81f,.84f);
         }
     }
@@ -282,7 +295,7 @@ public class TideLocalViews : UdonSharpBehaviour
         for(int n = index; n < cabinState.Length; n += 8)
         {
             if(cabinState[n] == null) continue;
-            cabinState[n].text = lit ? "켬" : "끔";
+            cabinState[n].text = lit ? (ko ? "켬" : "On") : (ko ? "끔" : "Off");
             cabinState[n].color = lit ? new Color(1,.806f,.45f) : new Color(.73f,.81f,.84f);
         }
     }
